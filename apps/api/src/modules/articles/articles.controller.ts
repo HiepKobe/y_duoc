@@ -1,5 +1,17 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import {
   adminContentListQuerySchema,
   createArticleCategorySchema,
@@ -17,6 +29,7 @@ import {
   type UpdateArticleInput,
 } from '@yduoc/shared';
 import { Public, RequirePermissions } from '../../common/decorators/auth.decorators.js';
+import { editResponse } from '../reviews/edit-response.js';
 import { ArticleCategoriesService } from './article-categories.service.js';
 import { ArticlesService } from './articles.service.js';
 
@@ -71,7 +84,7 @@ export class ArticlesAdminController {
   @Get(':id')
   @RequirePermissions('article:read')
   async get(@id() articleId: string) {
-    return { data: await this.service.get(articleId) };
+    return { data: await this.service.adminDetail(articleId) };
   }
 
   @Post()
@@ -85,8 +98,9 @@ export class ArticlesAdminController {
   async update(
     @id() articleId: string,
     @Body({ schema: updateArticleSchema }) body: UpdateArticleInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.update(articleId, body) };
+    return editResponse(res, await this.service.update(articleId, body));
   }
 
   @Delete(':id')
@@ -94,6 +108,22 @@ export class ArticlesAdminController {
   @RequirePermissions('article:delete')
   async remove(@id() articleId: string): Promise<void> {
     await this.service.remove(articleId);
+  }
+
+  @Post(':id/submit')
+  @HttpCode(200)
+  @RequirePermissions('article:submit')
+  @ApiOperation({ summary: 'Gửi duyệt (DRAFT/REJECTED → PENDING_REVIEW)' })
+  async submit(@id() articleId: string) {
+    return { data: await this.service.submit(articleId) };
+  }
+
+  @Post(':id/withdraw')
+  @HttpCode(200)
+  @RequirePermissions('article:submit')
+  @ApiOperation({ summary: 'Người gửi rút lại yêu cầu duyệt' })
+  async withdraw(@id() articleId: string) {
+    return { data: await this.service.withdraw(articleId) };
   }
 
   @Post(':id/restore')

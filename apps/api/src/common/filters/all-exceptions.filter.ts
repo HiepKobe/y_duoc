@@ -46,7 +46,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
     if (status >= 500) {
       this.logger.error({ err: exception, requestId: body.error.requestId }, 'Unhandled error');
     }
-    if (!res.headersSent) res.status(status).json(body);
+    if (res.headersSent) return;
+    if (exception instanceof AppException && exception.retryAfterSeconds) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil(exception.retryAfterSeconds))));
+    }
+    res.status(status).json(body);
   }
 
   private toBody(exception: unknown): { status: number; body: ApiErrorBody } {

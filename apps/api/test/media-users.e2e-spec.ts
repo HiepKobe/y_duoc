@@ -114,13 +114,25 @@ describe('Media, người dùng, yêu thích (e2e)', () => {
     const got = await t.http.get(`/api/v1/admin/users/${created.body.data.id}`).expect(200);
     expect(got.body.data.roles.map((r: { code: string }) => r.code)).toEqual(['USER']);
     const list = await t.http.get('/api/v1/admin/users?role=SUPER_ADMIN').expect(200);
-    expect(list.body.meta.total).toBe(1);
-    await t.http.delete(`/api/v1/admin/users/${list.body.data[0].id}`).expect(403);
+    expect(list.body.meta.total).toBeGreaterThanOrEqual(1);
+    // không tự xóa chính mình
+    const me = await t.http.get('/api/v1/auth/me').expect(200);
+    const self = await t.http.delete(`/api/v1/admin/users/${me.body.data.user.id}`).expect(403);
+    expect(self.body.error.code).toBe('PRIVILEGE_ESCALATION');
     await t.http.delete(`/api/v1/admin/users/${created.body.data.id}`).expect(204);
   });
 
-  it('yêu thích: cần đăng nhập (GĐ3 mới có phiên)', async () => {
-    const res = await t.http.get('/api/v1/me/favorites').expect(401);
+  it('yêu thích: cần đăng nhập; userId lấy từ token', async () => {
+    const res = await t.anon.get('/api/v1/me/favorites').expect(401);
     expect(res.body.error.code).toBe('UNAUTHENTICATED');
+    const user = await t.createUser(['USER'], 'fav');
+    const [product] = (await t.http.get('/api/v1/home').expect(200)).body.data
+      .recentlyUpdatedProducts as { id: string }[];
+    await user.http.put(`/api/v1/me/favorites/${product!.id}`).expect(204);
+    const ids = await user.http.get('/api/v1/me/favorites/ids').expect(200);
+    expect(ids.body.data).toEqual([product!.id]);
+    // user khác không thấy
+    const other = await t.createUser(['USER'], 'fav2');
+    expect((await other.http.get('/api/v1/me/favorites/ids').expect(200)).body.data).toEqual([]);
   });
 });

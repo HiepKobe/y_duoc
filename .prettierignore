@@ -5,3 +5,5 @@ dist
 coverage
 prompt
 apps/web/next-env.d.ts
+# Sinh tự động, test RB-02 so khớp từng ký tự
+docs/ENDPOINT_PERMISSIONS.md

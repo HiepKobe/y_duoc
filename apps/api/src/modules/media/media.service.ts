@@ -122,7 +122,7 @@ export class MediaService {
           .returning();
         const created = row as typeof mediaFiles.$inferSelect;
         await this.audit.record(tx, {
-          action: 'UPLOAD',
+          action: 'MEDIA_UPLOAD',
           resourceType: RESOURCE,
           resourceId: created.id,
           after: { storageKey: created.storageKey, sizeBytes: created.sizeBytes },
@@ -169,7 +169,7 @@ export class MediaService {
     await this.db.transaction(async (tx) => {
       await tx.update(mediaFiles).set({ deletedAt: new Date() }).where(eq(mediaFiles.id, id));
       await this.audit.record(tx, {
-        action: 'DELETE',
+        action: 'MEDIA_DELETE',
         resourceType: RESOURCE,
         resourceId: id,
         before: { storageKey: row.storageKey },

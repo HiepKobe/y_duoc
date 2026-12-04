@@ -3,25 +3,30 @@
 > Tài liệu Giai đoạn 1 (hợp đồng API), cập nhật GĐ2 ở §0. Swagger sinh tự động tại `/api/docs` là bản chi tiết; tài liệu này là thiết kế gốc và được cập nhật khi có sai khác (DoD GĐ2).
 > Quyền: xem [RBAC_DESIGN](./RBAC_DESIGN.md). Ký hiệu cột **Quyền**: `Public` = không cần đăng nhập; `Auth` = cần đăng nhập, không cần permission riêng; còn lại là permission.
 
-## 0. Trạng thái triển khai (cập nhật GĐ2)
+## 0. Trạng thái triển khai (cập nhật GĐ3)
 
-Đã có (Swagger `/api/docs`, 66 path): health, lookups, categories, manufacturers, ingredients, diseases, products, articles, article-categories, home (public); CRUD admin cho lookups, data-sources, manufacturers, categories (+ reorder), ingredients, diseases, products (+ facts, ingredients, diseases, categories, images, references), articles, article-categories, media, users (cơ bản), audit-logs; `/me/favorites`.
+Đã có (Swagger `/api/docs`): health, lookups, categories, manufacturers, ingredients, diseases, products, articles, article-categories, home (public); **auth** (§5); CRUD admin cho mọi nội dung; **`submit`/`withdraw` + hàng đợi duyệt `/admin/reviews`** (§9.2); users (tạo/mời, sửa, khóa/mở khóa, gán role, xóa, activity), **roles/permissions** (§9.6), audit-logs; `/me/profile`, `/me/favorites`. Danh sách đầy đủ endpoint ghi + quyền: [`ENDPOINT_PERMISSIONS.md`](ENDPOINT_PERMISSIONS.md) (sinh tự động bởi test RB-02).
 
-Chưa làm (theo ROADMAP): auth và `submit`/`withdraw`/duyệt (GĐ3), `/search/*` và `/analytics/views` (GĐ5), `/contact`, import/export, dashboard (GĐ6), khóa/mở khóa user, gán role, `/admin/users/{id}/activity` (GĐ3), rate limit (TD-7).
+Chưa làm (theo ROADMAP): `/search/*` và `/analytics/views` (GĐ5), `/contact`, import/export, dashboard (GĐ6), rate limit chung (TD-7), gửi email thật (TD-10).
 
 Sai khác so với thiết kế bên dưới:
 
-| Mục                                    | Thiết kế                                    | GĐ2 thực tế                                                                                                                 |
-| -------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Sửa nội dung `PUBLISHED`               | `202 { revisionId }`                        | `409 PUBLISHED_EDIT_REQUIRES_REVIEW` cho tới khi có revision (GĐ3). Sửa bản `ARCHIVED` → quay về `DRAFT` (ASSUMPTIONS P-22) |
-| `POST …/restore\|unpublish\|republish` | –                                           | Trả `200 { data }` (P-26)                                                                                                   |
-| Quyền                                  | JWT + permission                            | Chưa có đăng nhập; `RBAC_ENFORCEMENT=off` (chỉ dev/test) cho gọi admin API không token; `/me/favorites` luôn `401` (P-23)   |
-| Upload media                           | field `files[]`                             | field multipart tên `files` (lặp lại cho nhiều file); ảnh trùng nội dung trả lại bản ghi cũ (P-24)                          |
-| `GET /products/{slug}`                 | –                                           | Thêm `shortDescription`; `ingredients[].ingredient.linkable`, `diseases[].disease.linkable` (P-28)                          |
-| `GET /diseases/{slug}/products`        | –                                           | Mỗi phần tử thêm `relationType` và `relationProvenance`                                                                     |
-| `GET /home`                            | –                                           | `{ featuredCategories, mostViewedProducts, recentlyUpdatedProducts, latestArticles }`                                       |
-| `GET /admin/products/{id}`             | kèm revision chờ duyệt                      | Kèm `facts`, `ingredients`, `diseases`, `categories`, `images`, `references`; chưa có revision                              |
-| `POST /admin/users`                    | `{ email, fullName, password?, roleCodes }` | `{ email, fullName, phone?, password }`, role mặc định `USER` (P-29)                                                        |
+| Mục                                        | Thiết kế                                    | Thực tế                                                                                                                                               |
+| ------------------------------------------ | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sửa nội dung `PUBLISHED`                   | `202 { revisionId }`                        | Đúng thiết kế; nhiều lần sửa gộp vào **một** revision chờ duyệt. Sửa bản `ARCHIVED` → quay về `DRAFT`; đang `PENDING_REVIEW` → 409 (ASSUMPTIONS P-31) |
+| `POST …/restore\|unpublish\|republish`     | –                                           | Trả `200 { data }` (P-26)                                                                                                                             |
+| `POST /admin/reviews/{id}/approve`         | `productVerification`, `scheduledAt`        | Field `verification` (`VERIFIED`/`REFERENCE`/`PENDING`, mặc định `PENDING`), `facts`, `ingredients`, `diseases`; không có `scheduledAt` (P-33)        |
+| `POST /admin/reviews/{id}/approve\|reject` | –                                           | Người gửi / người đóng góp vào revision → 403 (four-eyes, P-32)                                                                                       |
+| `POST /auth/refresh`, `/auth/logout`       | cookie                                      | Bắt buộc thêm header `X-Requested-With` (403 nếu thiếu); cookie phụ `yd_session=1` (P-36, P-37)                                                       |
+| `POST /auth/register`                      | –                                           | Email trùng → 409 (P-41)                                                                                                                              |
+| `POST /auth/change-password`               | –                                           | Trả `200 { data: AccessTokenResponse }` (giữ phiên hiện tại, thu hồi phiên khác)                                                                      |
+| Đăng nhập sai nhiều lần                    | –                                           | 429 `TOO_MANY_LOGIN_ATTEMPTS` + header `Retry-After` (P-39)                                                                                           |
+| Upload media                               | field `files[]`                             | field multipart tên `files` (lặp lại cho nhiều file); ảnh trùng nội dung trả lại bản ghi cũ (P-24)                                                    |
+| `GET /products/{slug}`                     | –                                           | Thêm `shortDescription`; `ingredients[].ingredient.linkable`, `diseases[].disease.linkable` (P-28)                                                    |
+| `GET /diseases/{slug}/products`            | –                                           | Mỗi phần tử thêm `relationType` và `relationProvenance`                                                                                               |
+| `GET /home`                                | –                                           | `{ featuredCategories, mostViewedProducts, recentlyUpdatedProducts, latestArticles }`                                                                 |
+| `GET /admin/{products\|…}/{id}`            | kèm revision chờ duyệt                      | Kèm dữ liệu con và `pendingRevision` (`{ id, revisionNo, status, submittedBy, submittedAt }` hoặc `null`)                                             |
+| `POST /admin/users`                        | `{ email, fullName, password?, roleCodes }` | Đúng thiết kế; không có `password` → gửi email mời (P-42)                                                                                             |
 
 ## 1. Quy ước chung
 
@@ -385,17 +390,16 @@ Mọi endpoint cần đăng nhập và permission tương ứng. Danh sách admi
 | ------ | ------------------------------------- | -------------------------------------- | --------------------------------------------------- |
 | GET    | `/admin/reviews`                      | `review:read`                          | Hàng đợi; lọc `entityType`, `status`, `submittedBy` |
 | GET    | `/admin/reviews/{revisionId}`         | `review:read`                          | Snapshot + diff với bản đã xuất bản                 |
-| POST   | `/admin/reviews/{revisionId}/approve` | `<entity>:verify` + `<entity>:publish` | Duyệt và xuất bản                                   |
+| POST   | `/admin/reviews/{revisionId}/approve` | `<entity>:verify` + `<entity>:publish` | Duyệt và xuất bản (four-eyes)                       |
 | POST   | `/admin/reviews/{revisionId}/reject`  | `<entity>:verify`                      | Từ chối (bắt buộc `note`)                           |
 
 ```json
 // POST /admin/reviews/{id}/approve
 {
   "note": "Đã đối chiếu tờ HDSD",
-  "productVerification": "VERIFIED",
+  "verification": "VERIFIED",
   "facts": { "INDICATIONS": "VERIFIED", "INTERACTIONS": "REFERENCE" },
-  "ingredients": { "0193…": "VERIFIED" },
-  "scheduledAt": null
+  "ingredients": { "0193…": "VERIFIED" }
 }
 // 200
 { "data": { "revisionId": "…", "status": "APPROVED", "entityStatus": "PUBLISHED" } }

@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import { inject } from 'vitest';
-import { SAMPLE_MEDICAL_TEXT } from '@yduoc/shared';
+import { PERMISSIONS, SAMPLE_MEDICAL_TEXT } from '@yduoc/shared';
 import * as schema from '../src/database/schema/index.js';
 import { runSeed } from '../src/database/seed/index.js';
 import { TEST_SUPER_ADMIN } from './setup/constants.js';
@@ -31,11 +31,17 @@ describe('Database & seed (e2e)', () => {
   });
 
   it('RBAC: 6 vai trò, SUPER_ADMIN có mọi quyền, ADMIN không có quyền verify', async () => {
-    expect(await count(sql`select count(*) as n from roles`)).toBe(6);
-    const all = await count(sql`select count(*) as n from permissions`);
+    // (các file test khác có thể tạo thêm role không phải hệ thống)
+    expect(await count(sql`select count(*) as n from roles where is_system`)).toBe(6);
+    const all = await count(
+      sql`select count(*) as n from permissions where code in ${sql.raw(`(${PERMISSIONS.map((p) => `'${p}'`).join(',')})`)}`,
+    );
+    expect(all).toBe(PERMISSIONS.length);
     expect(
       await count(
-        sql`select count(*) as n from role_permissions rp join roles r on r.id = rp.role_id where r.code = 'SUPER_ADMIN'`,
+        sql`select count(*) as n from role_permissions rp join roles r on r.id = rp.role_id
+            join permissions p on p.id = rp.permission_id
+            where r.code = 'SUPER_ADMIN' and p.code in ${sql.raw(`(${PERMISSIONS.map((p) => `'${p}'`).join(',')})`)}`,
       ),
     ).toBe(all);
     expect(
@@ -78,7 +84,9 @@ describe('Database & seed (e2e)', () => {
                        where p.is_sample and f.content_text <> ${SAMPLE_MEDICAL_TEXT}`),
     ).toBe(0);
     expect(
-      await count(sql`select count(*) as n from products where verification_status = 'VERIFIED'`),
+      await count(
+        sql`select count(*) as n from products where is_sample and verification_status = 'VERIFIED'`,
+      ),
     ).toBe(0);
   });
 

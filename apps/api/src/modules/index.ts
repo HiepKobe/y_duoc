@@ -9,6 +9,8 @@ import { LookupsModule } from './lookups/lookups.module.js';
 import { ManufacturersModule } from './manufacturers/manufacturers.module.js';
 import { MediaModule } from './media/media.module.js';
 import { ProductsModule } from './products/products.module.js';
+import { RolesModule } from './roles/roles.module.js';
+import { ReviewsModule } from './reviews/reviews.module.js';
 import { UsersModule } from './users/users.module.js';
 
 /** Module nghiệp vụ theo domain (SYSTEM_ARCHITECTURE §2.2). */
@@ -23,6 +25,8 @@ export const DOMAIN_MODULES = [
   ArticlesModule,
   MediaModule,
   UsersModule,
+  RolesModule,
+  ReviewsModule,
   FavoritesModule,
   HomeModule,
 ];

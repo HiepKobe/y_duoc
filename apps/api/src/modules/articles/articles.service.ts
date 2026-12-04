@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, eq, isNull, ne } from 'drizzle-orm';
 import {
   SAMPLE_PREFIX,
@@ -8,29 +8,28 @@ import {
   type UpdateArticleInput,
 } from '@yduoc/shared';
 import { AuditService, diffFields } from '../../audit/audit.service.js';
-import {
-  assertCanRepublish,
-  assertCanUnpublish,
-  statusAfterEdit,
-} from '../../common/content/content-status.js';
+import { assertCanRepublish, assertCanUnpublish } from '../../common/content/content-status.js';
 import { PublicConfig } from '../../common/content/public-config.js';
 import { SlugRedirectService } from '../../common/content/slug-redirect.service.js';
 import { requestContext } from '../../common/context/request-context.js';
-import { publicVisible } from '../../common/db/query.js';
+import { lockRow, publicVisible } from '../../common/db/query.js';
 import { Errors } from '../../common/errors/app-exception.js';
 import { pageOffset, toPage } from '../../common/http/pagination.js';
 import { buildToc, sanitizeRichText } from '../../common/utils/html.js';
 import { assertSlugAvailable, uniqueSlug } from '../../common/utils/slug.js';
-import { InjectDb, type Db } from '../../database/database.module.js';
+import { InjectDb, type Db, type Tx } from '../../database/database.module.js';
 import { articleCategories, articles, mediaFiles } from '../../database/schema/index.js';
 import { StorageService } from '../../storage/storage.service.js';
+import { ContentWorkflowService, type EditResult } from '../reviews/content-workflow.service.js';
+import type { RevisionOp, WorkflowAdapter } from '../reviews/workflow.types.js';
 import { ArticleCategoriesService } from './article-categories.service.js';
 import { ArticlesRepository, type ArticleRow } from './articles.repository.js';
 
 const RESOURCE = 'article';
+const ENTITY = 'ARTICLE';
 
 @Injectable()
-export class ArticlesService {
+export class ArticlesService implements OnModuleInit {
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly repo: ArticlesRepository,
@@ -39,7 +38,12 @@ export class ArticlesService {
     private readonly redirects: SlugRedirectService,
     private readonly storage: StorageService,
     private readonly publicConfig: PublicConfig,
+    private readonly workflow: ContentWorkflowService,
   ) {}
+
+  onModuleInit(): void {
+    this.workflow.register(this.workflowAdapter());
+  }
 
   /* ================= Admin ================= */
 
@@ -121,9 +125,9 @@ export class ArticlesService {
     });
   }
 
-  async update(id: string, input: UpdateArticleInput) {
+  async update(id: string, input: UpdateArticleInput): Promise<EditResult<ArticleRow>> {
     const current = await this.get(id);
-    const status = statusAfterEdit(current.status);
+    const mode = await this.workflow.editMode(ENTITY, id, current.status);
     const title = input.title ?? current.title;
     if ((input.isSample ?? current.isSample) !== title.startsWith(SAMPLE_PREFIX)) {
       throw Errors.validation([
@@ -138,28 +142,120 @@ export class ArticlesService {
     if (input.slug && input.slug !== current.slug) {
       await assertSlugAvailable(input.slug, (s) => this.repo.slugExists(s, id));
     }
-    const { contentHtml, ...rest } = input;
-    return this.db.transaction(async (tx) => {
-      const row = await this.repo.update(tx, id, {
-        ...rest,
-        ...(contentHtml !== undefined ? this.prepareContent(contentHtml) : {}),
-        status,
-        verificationStatus: 'PENDING',
-        verifiedBy: null,
-        verifiedAt: null,
-        updatedBy: requestContext.actorId(),
-      });
-      if (row.slug !== current.slug && current.publishedAt) {
-        await this.redirects.recordChange(tx, 'ARTICLE', id, current.slug, row.slug);
-      }
+    // Kiểm tra nội dung rỗng ngay (trước khi lưu thành revision).
+    if (input.contentHtml !== undefined) this.prepareContent(input.contentHtml);
+    if (mode === 'revision') {
+      return this.workflow.proposeEdit(ENTITY, id, { kind: 'update', payload: input });
+    }
+    const row = await this.db.transaction(async (tx) => {
+      const updated = await this.writeUpdate(
+        tx,
+        current,
+        input,
+        ContentWorkflowService.statusAfterDirectEdit(current.status),
+      );
       await this.audit.record(tx, {
         action: 'UPDATE',
         resourceType: RESOURCE,
         resourceId: id,
-        ...diffFields(current, row),
+        ...diffFields(current, updated),
       });
-      return row;
+      return updated;
     });
+    return { kind: 'applied', data: row };
+  }
+
+  /** Ghi thay đổi (dùng chung cho sửa trực tiếp và áp dụng revision khi duyệt). */
+  private async writeUpdate(
+    tx: Tx,
+    current: ArticleRow,
+    input: UpdateArticleInput,
+    status?: ArticleRow['status'],
+  ): Promise<ArticleRow> {
+    const { contentHtml, ...rest } = input;
+    const row = await this.repo.update(tx, current.id, {
+      ...rest,
+      ...(contentHtml !== undefined ? this.prepareContent(contentHtml) : {}),
+      ...(status && { status }),
+      verificationStatus: 'PENDING',
+      verifiedBy: null,
+      verifiedAt: null,
+      updatedBy: requestContext.actorId(),
+    });
+    if (row.slug !== current.slug && current.publishedAt) {
+      await this.redirects.recordChange(tx, 'ARTICLE', current.id, current.slug, row.slug);
+    }
+    return row;
+  }
+
+  submit(id: string) {
+    return this.workflow.submit(ENTITY, id);
+  }
+
+  withdraw(id: string) {
+    return this.workflow.withdraw(ENTITY, id);
+  }
+
+  async adminDetail(id: string) {
+    const row = await this.get(id);
+    return { ...row, pendingRevision: await this.workflow.pendingOf(ENTITY, id) };
+  }
+
+  private workflowAdapter(): WorkflowAdapter {
+    const load = async (tx: Tx, id: string) => {
+      await lockRow(tx, articles, id);
+      return this.repo.findById(id, { includeDeleted: true }, tx);
+    };
+    return {
+      entityType: ENTITY,
+      resource: RESOURCE,
+      label: 'Bài viết',
+      lockState: async (tx, id) => {
+        const row = await load(tx, id);
+        return (
+          row && {
+            id: row.id,
+            status: row.status,
+            publishedAt: row.publishedAt,
+            deletedAt: row.deletedAt,
+            title: row.title,
+            // Bài viết kiến thức: nguồn nằm trong nội dung / tài liệu tham khảo; DB chỉ yêu cầu người duyệt.
+            hasSource: true,
+          }
+        );
+      },
+      snapshot: async (tx, id) => ({ ...(await load(tx, id)) }),
+      validateForSubmit: async (tx, id) => {
+        const row = await load(tx, id);
+        return row?.excerpt
+          ? []
+          : [
+              {
+                field: 'excerpt',
+                code: 'required',
+                message: 'Cần đoạn tóm tắt trước khi gửi duyệt',
+              },
+            ];
+      },
+      applyOp: async (tx, id, op: RevisionOp) => {
+        if (op.kind !== 'update') throw new Error(`Thao tác không hỗ trợ: ${op.kind}`);
+        const current = await load(tx, id);
+        if (!current) throw Errors.notFound('Bài viết');
+        await this.writeUpdate(tx, current, op.payload as UpdateArticleInput);
+      },
+      setStatus: async (tx, id, status) => {
+        await this.repo.update(tx, id, { status });
+      },
+      publish: async (tx, id, p) => {
+        await this.repo.update(tx, id, {
+          status: p.status,
+          publishedAt: p.publishedAt,
+          verificationStatus: p.verificationStatus,
+          verifiedBy: p.verifiedBy,
+          verifiedAt: p.verifiedAt,
+        });
+      },
+    };
   }
 
   async remove(id: string): Promise<void> {

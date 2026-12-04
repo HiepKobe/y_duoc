@@ -13,6 +13,8 @@ export interface AuditEntry {
   before?: unknown;
   after?: unknown;
   metadata?: Record<string, unknown>;
+  /** Ghi đè actor khi request chưa có user (đăng nhập, đặt lại mật khẩu…). */
+  actor?: { id: string | null; email: string | null };
 }
 
 const SENSITIVE_KEYS = new Set([
@@ -22,6 +24,9 @@ const SENSITIVE_KEYS = new Set([
   'tokenHash',
   'refreshToken',
   'accessToken',
+  'currentPassword',
+  'newPassword',
+  'tokenVersion',
 ]);
 
 /** Loại bỏ trường nhạy cảm trước khi ghi before/after (RBAC_DESIGN §6). */
@@ -68,8 +73,8 @@ export class AuditService {
   async record(tx: DbExecutor, entry: AuditEntry): Promise<void> {
     const ctx = requestContext.get();
     await tx.insert(auditLogs).values({
-      actorId: ctx.user?.id ?? null,
-      actorEmail: ctx.user?.email ?? null,
+      actorId: entry.actor ? entry.actor.id : (ctx.user?.id ?? null),
+      actorEmail: entry.actor ? entry.actor.email : (ctx.user?.email ?? null),
       action: entry.action,
       resourceType: entry.resourceType,
       resourceId: entry.resourceId ?? null,

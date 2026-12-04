@@ -6,9 +6,11 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { LoggerModule } from 'nestjs-pino';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AuditModule } from './audit/audit.module.js';
+import { AuthModule } from './auth/auth.module.js';
 import { ContentModule } from './common/content/content.module.js';
 import { RequestContextMiddleware } from './common/context/request-context.middleware.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard.js';
 import { PermissionsGuard } from './common/guards/permissions.guard.js';
 import { RedirectHintInterceptor } from './common/http/redirect.interceptor.js';
 import { validateEnv, type AppEnv } from './config/env.js';
@@ -77,11 +79,14 @@ const REQUEST_ID_RE = /^[A-Za-z0-9._-]{1,64}$/;
     RedisModule,
     StorageModule,
     AuditModule,
+    AuthModule,
     ContentModule,
     HealthModule,
     ...DOMAIN_MODULES,
   ],
   providers: [
+    // Thứ tự quan trọng: xác thực (gắn user) trước, phân quyền sau.
+    { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
     { provide: APP_INTERCEPTOR, useClass: RedirectHintInterceptor },

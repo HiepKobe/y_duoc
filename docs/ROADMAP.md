@@ -10,7 +10,7 @@
 | 0   | INIT – khung project                  | ✅ Xong              | `chore: init project skeleton`                   |
 | 1   | Phân tích và thiết kế                 | ✅ Xong              | `docs(phase-1): system design`                   |
 | 2   | Database và Backend API lõi           | ✅ Xong (chờ review) | `feat(phase-2): database & core api`             |
-| 3   | Authentication và RBAC                | ⏳                   | `feat(phase-3): auth & rbac`                     |
+| 3   | Authentication và RBAC                | ✅ Xong (chờ review) | `feat(phase-3): auth & rbac`                     |
 | 4   | Public Website                        | ⏳                   | `feat(phase-4): public website`                  |
 | 5   | Tra cứu và tích hợp dữ liệu           | ⏳                   | `feat(phase-5): search & data integration`       |
 | 6   | Admin Dashboard                       | ⏳                   | `feat(phase-6): admin dashboard`                 |
@@ -83,33 +83,35 @@
 
 ---
 
-## GĐ3 – Authentication và RBAC
+## GĐ3 – Authentication và RBAC ✅
 
 **Đọc trước**: RBAC_DESIGN, API_DOCUMENTATION §5, §8, §9.6.
 
 ### Backend
 
-- [ ] Đăng ký, đăng nhập, refresh (rotate + phát hiện dùng lại), logout, logout-all, đổi mật khẩu, quên/đặt lại mật khẩu (`MailService` dev log console)
-- [ ] Argon2id, chính sách mật khẩu (Zod dùng chung FE/BE)
-- [ ] Khóa tạm đăng nhập sai (Redis), thông báo chung
-- [ ] `token_version`, khóa tài khoản vô hiệu token cũ
-- [ ] `JwtAuthGuard` + `PermissionsGuard` global, deny-by-default; cache permission Redis
-- [ ] Luật chống nâng quyền (RBAC_DESIGN §4.1) trong users/roles service
-- [ ] Workflow DRAFT → PENDING_REVIEW → PUBLISHED/REJECTED, revision snapshot + diff, four-eyes
-- [ ] Audit log cho mọi hành động RBAC_DESIGN §6, ghi trong transaction
-- [ ] API users/roles/permissions/audit-logs (admin)
+- [x] Đăng ký, đăng nhập, refresh (rotate + phát hiện dùng lại), logout, logout-all, đổi mật khẩu, quên/đặt lại mật khẩu (`MailService` dev log console)
+- [x] Argon2id, chính sách mật khẩu (Zod dùng chung FE/BE)
+- [x] Khóa tạm đăng nhập sai (Redis), thông báo chung
+- [x] `token_version`, khóa tài khoản vô hiệu token cũ
+- [x] `JwtAuthGuard` + `PermissionsGuard` global, deny-by-default; cache permission Redis
+- [x] Luật chống nâng quyền (RBAC_DESIGN §4.1) trong users/roles service
+- [x] Workflow DRAFT → PENDING_REVIEW → PUBLISHED/REJECTED, revision snapshot + diff, four-eyes
+- [x] Audit log cho mọi hành động RBAC_DESIGN §6, ghi trong transaction
+- [x] API users/roles/permissions/audit-logs (admin)
 
 ### Frontend nền tảng
 
-- [ ] `api-client` với refresh tự động khi 401 + hàng đợi request
-- [ ] `AuthProvider`, `useAuth`, `usePermission`, `<Can>`
-- [ ] `proxy.ts` chặn `/admin/*`, `/tai-khoan/*` khi chưa đăng nhập; `forbidden()` khi thiếu quyền
-- [ ] Cài shadcn/ui, RHF, Zod, TanStack Query (lần đầu dùng)
-- [ ] Trang đăng nhập, đăng ký, quên mật khẩu, đặt lại mật khẩu
+- [x] `api-client` với refresh tự động khi 401 + hàng đợi request
+- [x] `AuthProvider`, `useAuth`, `usePermission`, `<Can>`
+- [x] `proxy.ts` chặn `/admin/*`, `/tai-khoan/*` khi chưa đăng nhập; thiếu quyền → màn hình 403 phía client (`SessionGate`, thay `forbidden()` – P-37)
+- [x] Cài shadcn/ui, RHF, Zod, TanStack Query (lần đầu dùng)
+- [x] Trang đăng nhập, đăng ký, quên mật khẩu, đặt lại mật khẩu; `/tai-khoan` tối thiểu (hồ sơ, đổi mật khẩu, đăng xuất / đăng xuất mọi thiết bị); `/admin` cổng vào
 
 ### Test
 
-- [ ] AU-01…AU-10, RB-01 (ma trận tự sinh), RB-02 (quét route), RB-03…RB-06, WF-01…WF-05, AL-01
+- [x] AU-01…AU-10, RB-01 (ma trận tự sinh), RB-02 (quét route), RB-03…RB-06, WF-01…WF-05, AL-01
+
+**Kết quả**: 9 file / 62 integration test (Testcontainers) xanh, gồm `auth.e2e-spec.ts` (AU-01…AU-10), `rbac.e2e-spec.ts` (RB-01 ma trận role × endpoint sinh từ `ROLE_DEFAULTS`, RB-02 quét route + sinh `docs/ENDPOINT_PERMISSIONS.md`, RB-03…RB-06), `workflow.e2e-spec.ts` (WF-01…WF-05, AL-01). Danh sách endpoint ghi + guard: `docs/ENDPOINT_PERMISSIONS.md`. Giả định mới: ASSUMPTIONS P-31…P-43.
 
 **DoD**: toàn bộ test phân quyền pass · danh sách endpoint ghi + guard tương ứng (đính kèm báo cáo) · RBAC_DESIGN cập nhật nếu đổi.
 
@@ -217,14 +219,18 @@
 
 ## Nợ kỹ thuật
 
-| #    | Mô tả                                                                                                                                                             | Phát sinh | Xử lý dự kiến                                                                  |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------ |
-| TD-1 | ~~User `bmc` chưa thuộc nhóm `docker`~~ – **đã xử lý ở GĐ2** (đã thêm vào nhóm `docker`; shell cũ cần `sg docker -c "…"` hoặc đăng nhập lại)                      | INIT      | ✅ GĐ2                                                                         |
-| TD-2 | Cảnh báo peer dependency: một số plugin của `eslint-config-next` khai báo `eslint ≤ 9`, repo dùng ESLint 10 (theo template Next 16.5). Lint hiện chạy bình thường | INIT      | Theo dõi khi nâng cấp                                                          |
-| TD-3 | Máy dev đang dùng Node 20.20; `testcontainers@12` cần Node ≥ 22.19 (undici 8) nên tạm ghim `testcontainers@11`                                                    | GĐ2       | Nâng Node lên 22/24 LTS (cập nhật `.nvmrc`, `engines`) rồi nâng testcontainers |
-| TD-4 | Chưa có luồng gửi duyệt / duyệt / xuất bản: `published_at` chỉ do seed đặt; integration test đặt `PUBLISHED` bằng SQL. Sửa bản `PUBLISHED` trả 409                | GĐ2       | GĐ3 (content_revisions + submit/approve)                                       |
-| TD-5 | Xóa mềm media giữ file vật lý; chưa có job dọn file mồ côi                                                                                                        | GĐ2       | GĐ8                                                                            |
-| TD-6 | `/me/favorites` luôn 401 vì chưa có đăng nhập                                                                                                                     | GĐ2       | GĐ3                                                                            |
-| TD-7 | Chưa có rate limit (API_DOCUMENTATION §1)                                                                                                                         | GĐ2       | GĐ3 (auth) và GĐ8                                                              |
-| TD-8 | `ArticleCategoriesService` và `MediaService` truy vấn DB trực tiếp (chưa tách repository riêng như các module khác)                                               | GĐ2       | Tách khi GĐ6 mở rộng màn quản trị                                              |
-| TD-9 | Mã sản phẩm tự sinh `SP-000001` dựa trên `count + 1`; tạo đồng thời có thể trùng → unique index chặn và trả 409, người dùng thử lại                               | GĐ2       | Chuyển sang sequence Postgres nếu cần                                          |
+| #     | Mô tả                                                                                                                                                             | Phát sinh | Xử lý dự kiến                                                                  |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------ |
+| TD-1  | ~~User `bmc` chưa thuộc nhóm `docker`~~ – **đã xử lý ở GĐ2** (đã thêm vào nhóm `docker`; shell cũ cần `sg docker -c "…"` hoặc đăng nhập lại)                      | INIT      | ✅ GĐ2                                                                         |
+| TD-2  | Cảnh báo peer dependency: một số plugin của `eslint-config-next` khai báo `eslint ≤ 9`, repo dùng ESLint 10 (theo template Next 16.5). Lint hiện chạy bình thường | INIT      | Theo dõi khi nâng cấp                                                          |
+| TD-3  | Máy dev đang dùng Node 20.20; `testcontainers@12` cần Node ≥ 22.19 (undici 8) nên tạm ghim `testcontainers@11`                                                    | GĐ2       | Nâng Node lên 22/24 LTS (cập nhật `.nvmrc`, `engines`) rồi nâng testcontainers |
+| TD-4  | ~~Chưa có luồng gửi duyệt / duyệt / xuất bản: `published_at` chỉ do seed đặt; integration test đặt `PUBLISHED` bằng SQL. Sửa bản `PUBLISHED` trả 409~~            | GĐ2       | ✅ GĐ3                                                                         |
+| TD-5  | Xóa mềm media giữ file vật lý; chưa có job dọn file mồ côi                                                                                                        | GĐ2       | GĐ8                                                                            |
+| TD-6  | ~~`/me/favorites` luôn 401 vì chưa có đăng nhập~~                                                                                                                 | GĐ2       | ✅ GĐ3                                                                         |
+| TD-7  | Rate limit: **đã có** cho endpoint nhận thông tin đăng nhập (GĐ3, P-39); chưa có rate limit chung cho toàn API (API_DOCUMENTATION §1)                             | GĐ2       | GĐ8                                                                            |
+| TD-8  | `ArticleCategoriesService` và `MediaService` truy vấn DB trực tiếp (chưa tách repository riêng như các module khác)                                               | GĐ2       | Tách khi GĐ6 mở rộng màn quản trị                                              |
+| TD-9  | Mã sản phẩm tự sinh `SP-000001` dựa trên `count + 1`; tạo đồng thời có thể trùng → unique index chặn và trả 409, người dùng thử lại                               | GĐ2       | Chuyển sang sequence Postgres nếu cần                                          |
+| TD-10 | `MailService` chỉ có bản console; chưa gửi email thật (SMTP)                                                                                                      | GĐ3       | Khi có Q-5                                                                     |
+| TD-11 | Chưa có job dọn `refresh_tokens` / `password_reset_tokens` hết hạn                                                                                                | GĐ3       | GĐ8                                                                            |
+| TD-12 | Theme shadcn/ui mới gán token màu chính (UI_UX_GUIDELINE §2); chưa có chuyển dark mode thủ công, surface/gradient/màu trạng thái xác minh                         | GĐ3       | GĐ4/GĐ7                                                                        |
+| TD-13 | `next dev` trên máy dev báo `ENOSPC` (hết inotify watcher) – cần tăng `fs.inotify.max_user_watches` (vd. 524288)                                                  | GĐ3       | Cấu hình máy dev                                                               |

@@ -189,3 +189,26 @@ export function parsePermission(code: string): { resource: string; action: strin
   if (!resource || !action) throw new Error(`Permission không hợp lệ: ${code}`);
   return { resource, action };
 }
+
+/** Resource ứng với loại nội dung qua quy trình duyệt (RBAC_DESIGN §5). */
+export const CONTENT_RESOURCE_BY_ENTITY = {
+  PRODUCT: 'product',
+  ARTICLE: 'article',
+  INGREDIENT: 'ingredient',
+  DISEASE: 'disease',
+} as const;
+export type ContentResource =
+  (typeof CONTENT_RESOURCE_BY_ENTITY)[keyof typeof CONTENT_RESOURCE_BY_ENTITY];
+
+/** Role có permission `role:manage` phải ở level cao nhất (RBAC_DESIGN §4.1 luật 4). */
+export const SUPER_ADMIN_LEVEL = 100;
+
+/** Kiểm tra quyền phía FE (chỉ là UX – backend quyết định). */
+export function hasPermission(
+  granted: Iterable<string> | null | undefined,
+  ...required: string[]
+): boolean {
+  if (!granted) return false;
+  const set = granted instanceof Set ? (granted as Set<string>) : new Set(granted);
+  return required.every((p) => set.has(p));
+}

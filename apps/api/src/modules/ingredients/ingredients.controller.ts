@@ -1,5 +1,17 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import {
   adminContentListQuerySchema,
   createIngredientSchema,
@@ -15,6 +27,7 @@ import {
   type UpdateIngredientInput,
 } from '@yduoc/shared';
 import { Public, RequirePermissions } from '../../common/decorators/auth.decorators.js';
+import { editResponse } from '../reviews/edit-response.js';
 import { IngredientsService } from './ingredients.service.js';
 
 @ApiTags('public / ingredients')
@@ -60,7 +73,7 @@ export class IngredientsAdminController {
   @Get(':id')
   @RequirePermissions('ingredient:read')
   async get(@Param('id', { schema: uuidSchema }) id: string) {
-    return { data: await this.service.get(id) };
+    return { data: await this.service.adminDetail(id) };
   }
 
   @Post()
@@ -74,8 +87,9 @@ export class IngredientsAdminController {
   async update(
     @Param('id', { schema: uuidSchema }) id: string,
     @Body({ schema: updateIngredientSchema }) body: UpdateIngredientInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.update(id, body) };
+    return editResponse(res, await this.service.update(id, body));
   }
 
   @Delete(':id')
@@ -83,6 +97,22 @@ export class IngredientsAdminController {
   @RequirePermissions('ingredient:delete')
   async remove(@Param('id', { schema: uuidSchema }) id: string): Promise<void> {
     await this.service.remove(id);
+  }
+
+  @Post(':id/submit')
+  @HttpCode(200)
+  @RequirePermissions('ingredient:submit')
+  @ApiOperation({ summary: 'Gửi duyệt (DRAFT/REJECTED → PENDING_REVIEW)' })
+  async submit(@Param('id', { schema: uuidSchema }) id: string) {
+    return { data: await this.service.submit(id) };
+  }
+
+  @Post(':id/withdraw')
+  @HttpCode(200)
+  @RequirePermissions('ingredient:submit')
+  @ApiOperation({ summary: 'Người gửi rút lại yêu cầu duyệt' })
+  async withdraw(@Param('id', { schema: uuidSchema }) id: string) {
+    return { data: await this.service.withdraw(id) };
   }
 
   @Post(':id/restore')

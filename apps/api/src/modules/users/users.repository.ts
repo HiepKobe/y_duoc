@@ -124,6 +124,65 @@ export class UsersRepository {
     return row as NonNullable<Awaited<ReturnType<UsersRepository['findById']>>>;
   }
 
+  /** Role theo code (để kiểm tra luật gán role). */
+  async rolesByCodes(codes: string[], db: DbExecutor = this.db) {
+    if (!codes.length) return [];
+    return db
+      .select({
+        id: roles.id,
+        code: roles.code,
+        level: roles.level,
+        isAssignable: roles.isAssignable,
+      })
+      .from(roles)
+      .where(inArray(roles.code, codes));
+  }
+
+  /** Role hiện tại của user kèm level (dùng cho luật chống nâng quyền). */
+  async roleDetailsOf(userId: string, db: DbExecutor = this.db) {
+    return db
+      .select({
+        id: roles.id,
+        code: roles.code,
+        level: roles.level,
+        isAssignable: roles.isAssignable,
+      })
+      .from(userRoles)
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(eq(userRoles.userId, userId));
+  }
+
+  async removeRoles(db: DbExecutor, userId: string, roleIds: string[]): Promise<void> {
+    if (!roleIds.length) return;
+    await db
+      .delete(userRoles)
+      .where(and(eq(userRoles.userId, userId), inArray(userRoles.roleId, roleIds)));
+  }
+
+  /**
+   * Khóa (FOR UPDATE) và trả id các SUPER_ADMIN đang hoạt động – chống mất chủ hệ thống
+   * khi hai thao tác đồng thời (RBAC_DESIGN §4.1 luật 5).
+   */
+  async lockActiveSuperAdmins(db: DbExecutor): Promise<string[]> {
+    const rows = await db
+      .select({ id: users.id })
+      .from(users)
+      .innerJoin(userRoles, eq(userRoles.userId, users.id))
+      .innerJoin(roles, eq(roles.id, userRoles.roleId))
+      .where(
+        and(eq(roles.code, 'SUPER_ADMIN'), eq(users.status, 'ACTIVE'), isNull(users.deletedAt)),
+      )
+      .for('update', { of: users });
+    return rows.map((r) => r.id);
+  }
+
+  async bumpTokenVersion(db: DbExecutor, userId: string): Promise<void> {
+    await db
+      .update(users)
+      .set({ tokenVersion: sql`${users.tokenVersion} + 1` })
+      .where(eq(users.id, userId));
+  }
+
   async addRole(
     db: DbExecutor,
     userId: string,

@@ -270,7 +270,7 @@ stateDiagram-v2
 | HTTP                | `GET` public của API: `Cache-Control: public, max-age=60, stale-while-revalidate=300` | Không cache endpoint có `Authorization`                         |
 | Redis               | Gợi ý tìm kiếm `suggest:<q>`                                                          | 5 phút; xóa theo prefix khi xuất bản                            |
 | Redis               | Facet/cây danh mục `catalog:tree`                                                     | 10 phút; xóa khi đổi danh mục                                   |
-| Redis               | `user:tv:<id>`, `user:perms:<id>`                                                     | 60 giây; xóa khi đổi role/khóa                                  |
+| Redis               | `user:auth:<id>` (roles, permissions, token_version), `login:fail:*`, `rl:auth:*`     | 60 giây; xóa khi đổi role/khóa                                  |
 | Redis               | Đếm lượt xem `views:<type>:<id>:<date>`, chống trùng `seen:<hash>:<type>:<id>`        | Flush mỗi 5 phút vào `page_view_daily`                          |
 | Redis               | Khóa đăng nhập sai `login:fail:<ip>`, `login:fail:<email>`                            | 15 phút                                                         |
 

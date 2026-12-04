@@ -1,4 +1,5 @@
 import { ApiStatus } from '@/components/api-status';
+import { AuthNavLink } from '@/components/auth/auth-nav-link';
 
 /**
  * Trang tạm của khung dự án (INIT). Trang chủ thật được xây ở Giai đoạn 4.
@@ -20,6 +21,7 @@ export default function Home() {
         .
       </p>
       <ApiStatus />
+      <AuthNavLink />
       <p className="border-l-4 border-emerald-500 pl-4 text-sm text-slate-600 dark:text-slate-400">
         Thông tin trên nền tảng chỉ mang tính tham khảo, không thay thế tư vấn, chẩn đoán hay chỉ
         định của bác sĩ, dược sĩ.

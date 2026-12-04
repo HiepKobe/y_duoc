@@ -45,3 +45,12 @@ export function publicVisible(table: PublicContentTable, hideSample: boolean): S
 export function compact<T>(items: (T | undefined | null | false)[]): T[] {
   return items.filter((i): i is T => Boolean(i));
 }
+
+/** Khóa một dòng theo id trong transaction (SELECT … FOR UPDATE). */
+export async function lockRow(
+  tx: { execute: (query: SQL) => Promise<unknown> },
+  table: { id: AnyColumn },
+  id: string,
+): Promise<void> {
+  await tx.execute(sql`SELECT 1 FROM ${table} WHERE ${table.id} = ${id} FOR UPDATE`);
+}

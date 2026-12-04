@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { and, eq, ne, notInArray, sql } from 'drizzle-orm';
 import {
   FACT_TYPES,
@@ -12,14 +12,13 @@ import {
   type ProductImagesInput,
   type ProductIngredientsInput,
   type ProductReferencesInput,
+  type ApiErrorDetail,
+  type ApproveReviewInput,
+  type ReviewVerificationChoice,
   type UpdateProductInput,
 } from '@yduoc/shared';
 import { AuditService, diffFields } from '../../audit/audit.service.js';
-import {
-  assertCanRepublish,
-  assertCanUnpublish,
-  statusAfterEdit,
-} from '../../common/content/content-status.js';
+import { assertCanRepublish, assertCanUnpublish } from '../../common/content/content-status.js';
 import {
   loadProvenanceLookups,
   pickProvenancePatch,
@@ -32,7 +31,8 @@ import { Errors } from '../../common/errors/app-exception.js';
 import { toPage } from '../../common/http/pagination.js';
 import { htmlToText, sanitizeRichText } from '../../common/utils/html.js';
 import { assertSlugAvailable, uniqueSlug } from '../../common/utils/slug.js';
-import { InjectDb, type Db, type Tx } from '../../database/database.module.js';
+import { lockRow } from '../../common/db/query.js';
+import { InjectDb, type Db, type DbExecutor, type Tx } from '../../database/database.module.js';
 import {
   administrationRoutes,
   categories,
@@ -44,16 +44,31 @@ import {
   mediaFiles,
   productCategories,
   productDiseases,
+  productFacts,
   productImages,
   productIngredients,
   productReferences,
   products,
 } from '../../database/schema/index.js';
+import { ContentWorkflowService, type EditResult } from '../reviews/content-workflow.service.js';
+import type { RevisionOp, WorkflowAdapter } from '../reviews/workflow.types.js';
 import { ProductCardsRepository } from './product-cards.repository.js';
 import { ProductSearchIndexer } from './product-search.indexer.js';
 import { ProductsRepository, type ProductRow } from './products.repository.js';
 
 const RESOURCE = 'product';
+const ENTITY = 'PRODUCT';
+
+type ProductFactRow = typeof productFacts.$inferSelect;
+
+/** Tóm tắt thao tác cho audit (không ghi nguyên nội dung HTML). */
+function opSummary(op: RevisionOp): Record<string, unknown> {
+  const payload = op.payload as Record<string, unknown> | unknown[];
+  if (Array.isArray(payload)) return { count: payload.length };
+  if (op.kind === 'fact' || op.kind === 'deleteFact') return { factType: payload.factType };
+  if (op.kind === 'categories') return { categoryIds: payload.categoryIds };
+  return {};
+}
 const RESET_VERIFICATION = {
   verificationStatus: 'PENDING' as const,
   verifiedBy: null,
@@ -61,7 +76,7 @@ const RESET_VERIFICATION = {
 };
 
 @Injectable()
-export class ProductsService {
+export class ProductsService implements OnModuleInit {
   constructor(
     @InjectDb() private readonly db: Db,
     private readonly repo: ProductsRepository,
@@ -69,7 +84,12 @@ export class ProductsService {
     private readonly cards: ProductCardsRepository,
     private readonly indexer: ProductSearchIndexer,
     private readonly redirects: SlugRedirectService,
+    private readonly workflow: ContentWorkflowService,
   ) {}
+
+  onModuleInit(): void {
+    this.workflow.register(this.workflowAdapter());
+  }
 
   /* ================= Admin ================= */
 
@@ -98,6 +118,7 @@ export class ProductsService {
       ]);
     return {
       ...row,
+      pendingRevision: await this.workflow.pendingOf(ENTITY, id),
       facts,
       ingredients: ingredientRows,
       diseases: diseaseRows,
@@ -173,9 +194,9 @@ export class ProductsService {
     });
   }
 
-  async update(id: string, input: UpdateProductInput) {
+  async update(id: string, input: UpdateProductInput): Promise<EditResult<ProductRow>> {
     const current = await this.get(id);
-    const status = statusAfterEdit(current.status);
+    await this.workflow.editMode(ENTITY, id, current.status);
     const name = input.name ?? current.name;
     if ((input.isSample ?? current.isSample) !== name.startsWith(SAMPLE_PREFIX)) {
       throw Errors.validation([
@@ -230,62 +251,27 @@ export class ProductsService {
         },
       ]);
     }
-    const { categoryIds, primaryCategoryId, ...fields } = input;
-    return this.db.transaction(async (tx) => {
-      const row = await this.repo.update(tx, id, {
-        ...fields,
-        ...pickProvenancePatch(input),
-        ...RESET_VERIFICATION,
-        status,
-        updatedBy: requestContext.actorId(),
-      });
-      if (categoryIds !== undefined) {
-        await this.writeCategories(
-          tx,
-          id,
-          categoryIds,
-          primaryCategoryId ?? categoryIds[0] ?? null,
-        );
-      }
-      if (row.slug !== current.slug && current.publishedAt) {
-        await this.redirects.recordChange(tx, 'PRODUCT', id, current.slug, row.slug);
-      }
-      await this.indexer.refresh(tx, id);
-      await this.audit.record(tx, {
-        action: 'UPDATE',
-        resourceType: RESOURCE,
-        resourceId: id,
-        ...diffFields(current, row),
-      });
-      return row;
-    });
+    return this.edit<ProductRow>(current, { kind: 'update', payload: input });
   }
 
   async setFact(id: string, factType: FactType, input: ProductFactInput) {
     const html = sanitizeRichText(input.html);
-    const text = htmlToText(html);
-    if (!text)
+    if (!htmlToText(html))
       throw Errors.validation([
         { field: 'html', code: 'empty', message: 'Nội dung trống sau khi làm sạch HTML' },
       ]);
     await this.assertSource(input.dataSourceId);
-    return this.editChildren(id, { factType }, async (tx) => {
-      const fact = await this.repo.upsertFact(tx, {
-        productId: id,
-        factType,
-        contentHtml: html,
-        contentText: text,
-        updatedBy: requestContext.actorId(),
-        ...provenanceFromInput(input),
-      });
-      return fact;
+    return this.edit<ProductFactRow>(await this.get(id), {
+      kind: 'fact',
+      payload: { factType, input },
     });
   }
 
-  async deleteFact(id: string, factType: FactType): Promise<void> {
-    await this.editChildren(id, { factType, deleted: true }, async (tx) => {
-      if (!(await this.repo.deleteFact(tx, id, factType))) throw Errors.notFound('Thông tin này');
-    });
+  async deleteFact(id: string, factType: FactType) {
+    const current = await this.get(id);
+    const facts = await this.repo.facts(id);
+    if (!facts.some((f) => f.factType === factType)) throw Errors.notFound('Thông tin này');
+    return this.edit<null>(current, { kind: 'deleteFact', payload: { factType } });
   }
 
   async setIngredients(id: string, rows: ProductIngredientsInput) {
@@ -296,25 +282,7 @@ export class ProductsService {
       'Hoạt chất',
     );
     await this.assertSources(rows.map((r) => r.dataSourceId));
-    return this.editChildren(id, { ingredients: rows.length }, async (tx) => {
-      await this.repo.replaceChildren(
-        tx,
-        productIngredients,
-        id,
-        rows.map((r, i) => ({
-          productId: id,
-          ingredientId: r.ingredientId,
-          strengthValue: r.strengthValue ?? null,
-          strengthUnit: r.strengthUnit ?? null,
-          strengthBasis: r.strengthBasis ?? null,
-          strengthText: r.strengthText ?? null,
-          isActive: r.isActive,
-          sortOrder: r.sortOrder ?? i,
-          ...provenanceFromInput(r),
-        })),
-      );
-      return this.repo.ingredients(id, tx);
-    });
+    return this.edit<unknown[]>(await this.get(id), { kind: 'ingredients', payload: rows });
   }
 
   async setDiseases(id: string, rows: ProductDiseasesInput) {
@@ -325,33 +293,12 @@ export class ProductsService {
       'Bệnh lý',
     );
     await this.assertSources(rows.map((r) => r.dataSourceId));
-    return this.editChildren(id, { diseases: rows.length }, async (tx) => {
-      await this.repo.replaceChildren(
-        tx,
-        productDiseases,
-        id,
-        rows.map((r) => ({
-          productId: id,
-          diseaseId: r.diseaseId,
-          relationType: r.relationType,
-          ...provenanceFromInput(r),
-        })),
-      );
-      return this.repo.diseases(id, tx);
-    });
+    return this.edit<unknown[]>(await this.get(id), { kind: 'diseases', payload: rows });
   }
 
   async setCategories(id: string, input: ProductCategoriesInput) {
     await this.assertExist(categories, input.categoryIds, 'categoryIds', 'Danh mục');
-    return this.editChildren(id, { categories: input.categoryIds }, async (tx) => {
-      await this.writeCategories(tx, id, input.categoryIds, input.primaryCategoryId);
-      const rows = await this.repo.categoryLinks(id, tx);
-      return rows.map((c) => ({
-        id: c.category.id,
-        name: c.category.name,
-        isPrimary: c.link.isPrimary,
-      }));
-    });
+    return this.edit<unknown[]>(await this.get(id), { kind: 'categories', payload: input });
   }
 
   async setImages(id: string, rows: ProductImagesInput) {
@@ -361,45 +308,185 @@ export class ProductsService {
       'mediaId',
       'Ảnh',
     );
-    return this.editChildren(id, { images: rows.length }, async (tx) => {
-      const hasPrimary = rows.some((r) => r.isPrimary);
-      await this.repo.replaceChildren(
-        tx,
-        productImages,
-        id,
-        rows.map((r, i) => ({
-          productId: id,
-          mediaId: r.mediaId,
-          alt: r.alt ?? null,
-          sortOrder: r.sortOrder ?? i,
-          // Không chọn ảnh chính → ảnh đầu tiên là ảnh chính.
-          isPrimary: hasPrimary ? r.isPrimary : i === 0,
-        })),
-      );
-      return this.repo.images(id, tx);
-    });
+    return this.edit<unknown[]>(await this.get(id), { kind: 'images', payload: rows });
   }
 
   async setReferences(id: string, rows: ProductReferencesInput) {
     await this.assertSources(rows.map((r) => r.dataSourceId));
-    return this.editChildren(id, { references: rows.length }, async (tx) => {
-      await this.repo.replaceChildren(
-        tx,
-        productReferences,
-        id,
-        rows.map((r, i) => ({
-          productId: id,
-          title: r.title,
-          url: r.url ?? null,
-          publisher: r.publisher ?? null,
-          publishedOn: r.publishedOn ?? null,
-          accessedAt: r.accessedAt ?? null,
-          dataSourceId: r.dataSourceId ?? null,
-          sortOrder: i,
-        })),
-      );
-      return this.repo.references(id, tx);
+    return this.edit<unknown[]>(await this.get(id), { kind: 'references', payload: rows });
+  }
+
+  /**
+   * Mọi chỉnh sửa sản phẩm (thông tin chính và dữ liệu con) đi qua đây:
+   * - nháp / bị từ chối / đã ẩn: ghi ngay, đặt lại xác minh, cập nhật chỉ mục, audit;
+   * - đã xuất bản: lưu vào revision chờ duyệt, bản public không đổi (WF-04).
+   */
+  private async edit<T>(current: ProductRow, op: RevisionOp): Promise<EditResult<T>> {
+    const mode = await this.workflow.editMode(ENTITY, current.id, current.status);
+    if (mode === 'revision') return this.workflow.proposeEdit<T>(ENTITY, current.id, op);
+    const data = await this.db.transaction(async (tx) => {
+      const result = await this.writeOp(tx, current.id, op);
+      const row = await this.repo.update(tx, current.id, {
+        status: ContentWorkflowService.statusAfterDirectEdit(current.status),
+        ...RESET_VERIFICATION,
+        updatedBy: requestContext.actorId(),
+      });
+      await this.indexer.refresh(tx, current.id);
+      await this.audit.record(tx, {
+        action: 'UPDATE',
+        resourceType: RESOURCE,
+        resourceId: current.id,
+        ...(op.kind === 'update'
+          ? diffFields(current, row)
+          : { metadata: { op: op.kind, ...opSummary(op) } }),
+      });
+      return (op.kind === 'update' ? row : result) as T;
     });
+    return { kind: 'applied', data };
+  }
+
+  /** Ghi một thao tác sửa (không kiểm tra trạng thái, không audit) – dùng cả khi duyệt revision. */
+  private async writeOp(tx: Tx, id: string, op: RevisionOp): Promise<unknown> {
+    const actor = requestContext.actorId();
+    switch (op.kind) {
+      case 'update': {
+        const input = op.payload as UpdateProductInput;
+        const current = await this.repo.findById(id, { includeDeleted: true }, tx);
+        if (!current) throw Errors.notFound('Sản phẩm');
+        const { categoryIds, primaryCategoryId, ...fields } = input;
+        const row = await this.repo.update(tx, id, {
+          ...fields,
+          ...pickProvenancePatch(input),
+          ...RESET_VERIFICATION,
+          updatedBy: actor,
+        });
+        if (categoryIds !== undefined) {
+          await this.writeCategories(
+            tx,
+            id,
+            categoryIds,
+            primaryCategoryId ?? categoryIds[0] ?? null,
+          );
+        }
+        if (row.slug !== current.slug && current.publishedAt) {
+          await this.redirects.recordChange(tx, 'PRODUCT', id, current.slug, row.slug);
+        }
+        return row;
+      }
+      case 'fact': {
+        const { factType, input } = op.payload as { factType: FactType; input: ProductFactInput };
+        const html = sanitizeRichText(input.html);
+        return this.repo.upsertFact(tx, {
+          productId: id,
+          factType,
+          contentHtml: html,
+          contentText: htmlToText(html),
+          updatedBy: actor,
+          ...provenanceFromInput(input),
+        });
+      }
+      case 'deleteFact': {
+        const { factType } = op.payload as { factType: FactType };
+        if (!(await this.repo.deleteFact(tx, id, factType))) throw Errors.notFound('Thông tin này');
+        return null;
+      }
+      case 'ingredients': {
+        const rows = op.payload as ProductIngredientsInput;
+        await this.repo.replaceChildren(
+          tx,
+          productIngredients,
+          id,
+          rows.map((r, i) => ({
+            productId: id,
+            ingredientId: r.ingredientId,
+            strengthValue: r.strengthValue ?? null,
+            strengthUnit: r.strengthUnit ?? null,
+            strengthBasis: r.strengthBasis ?? null,
+            strengthText: r.strengthText ?? null,
+            isActive: r.isActive,
+            sortOrder: r.sortOrder ?? i,
+            ...provenanceFromInput(r),
+          })),
+        );
+        return this.repo.ingredients(id, tx);
+      }
+      case 'diseases': {
+        const rows = op.payload as ProductDiseasesInput;
+        await this.repo.replaceChildren(
+          tx,
+          productDiseases,
+          id,
+          rows.map((r) => ({
+            productId: id,
+            diseaseId: r.diseaseId,
+            relationType: r.relationType,
+            ...provenanceFromInput(r),
+          })),
+        );
+        return this.repo.diseases(id, tx);
+      }
+      case 'categories': {
+        const input = op.payload as ProductCategoriesInput;
+        await this.writeCategories(tx, id, input.categoryIds, input.primaryCategoryId);
+        return this.categoryView(id, tx);
+      }
+      case 'images': {
+        const rows = op.payload as ProductImagesInput;
+        const hasPrimary = rows.some((r) => r.isPrimary);
+        await this.repo.replaceChildren(
+          tx,
+          productImages,
+          id,
+          rows.map((r, i) => ({
+            productId: id,
+            mediaId: r.mediaId,
+            alt: r.alt ?? null,
+            sortOrder: r.sortOrder ?? i,
+            // Không chọn ảnh chính → ảnh đầu tiên là ảnh chính.
+            isPrimary: hasPrimary ? r.isPrimary : i === 0,
+          })),
+        );
+        return this.repo.images(id, tx);
+      }
+      case 'references': {
+        const rows = op.payload as ProductReferencesInput;
+        await this.repo.replaceChildren(
+          tx,
+          productReferences,
+          id,
+          rows.map((r, i) => ({
+            productId: id,
+            title: r.title,
+            url: r.url ?? null,
+            publisher: r.publisher ?? null,
+            publishedOn: r.publishedOn ?? null,
+            accessedAt: r.accessedAt ?? null,
+            dataSourceId: r.dataSourceId ?? null,
+            sortOrder: i,
+          })),
+        );
+        return this.repo.references(id, tx);
+      }
+      default:
+        throw new Error(`Thao tác không hỗ trợ: ${op.kind}`);
+    }
+  }
+
+  private async categoryView(id: string, db: DbExecutor) {
+    const rows = await this.repo.categoryLinks(id, db);
+    return rows.map((c) => ({
+      id: c.category.id,
+      name: c.category.name,
+      isPrimary: c.link.isPrimary,
+    }));
+  }
+
+  submit(id: string) {
+    return this.workflow.submit(ENTITY, id);
+  }
+
+  withdraw(id: string) {
+    return this.workflow.withdraw(ENTITY, id);
   }
 
   async remove(id: string): Promise<void> {
@@ -474,33 +561,173 @@ export class ProductsService {
     });
   }
 
-  /**
-   * Sửa dữ liệu con (fact, hoạt chất, …) = sửa nội dung sản phẩm:
-   * cùng luật trạng thái, đặt lại xác minh của sản phẩm, cập nhật chỉ mục, ghi audit.
-   */
-  private async editChildren<T>(
+  /* ================= Quy trình duyệt ================= */
+
+  /** Bản chụp đầy đủ để người duyệt so sánh (thông tin chính + dữ liệu con). */
+  private async snapshot(tx: Tx, id: string): Promise<Record<string, unknown>> {
+    const row = await this.repo.findById(id, { includeDeleted: true }, tx);
+    if (!row) throw Errors.notFound('Sản phẩm');
+    // Tuần tự: một transaction = một kết nối, không chạy truy vấn song song trên đó.
+    const facts = await this.repo.facts(id, tx);
+    const ingredientRows = await this.repo.ingredients(id, tx);
+    const diseaseRows = await this.repo.diseases(id, tx);
+    const categoryRows = await this.categoryView(id, tx);
+    const images = await this.repo.images(id, tx);
+    const references = await this.repo.references(id, tx);
+    return {
+      ...row,
+      facts: facts.sort((a, b) => a.factType.localeCompare(b.factType)),
+      ingredients: ingredientRows,
+      diseases: diseaseRows,
+      categories: categoryRows,
+      images,
+      references,
+    };
+  }
+
+  /** Điều kiện gửi duyệt: có danh mục; mọi thông tin y khoa có nội dung đều phải có nguồn. */
+  private async validateForSubmit(tx: Tx, id: string): Promise<ApiErrorDetail[]> {
+    const categoryRows = await this.repo.categoryLinks(id, tx);
+    const facts = await this.repo.facts(id, tx);
+    const errors: ApiErrorDetail[] = [];
+    if (!categoryRows.length) {
+      errors.push({ field: 'categoryIds', code: 'required', message: 'Chọn ít nhất một danh mục' });
+    }
+    for (const fact of facts) {
+      if (!fact.dataSourceId && !fact.sourceUrl) {
+        errors.push({
+          field: `facts.${fact.factType}`,
+          code: 'source_required',
+          message: 'Thông tin y khoa phải có nguồn trước khi gửi duyệt',
+        });
+      }
+    }
+    return errors;
+  }
+
+  /** Đặt trạng thái xác minh cho fact / hoạt chất / bệnh lý theo lựa chọn của người duyệt. */
+  private async verifyChildren(
+    tx: Tx,
     id: string,
-    metadata: Record<string, unknown>,
-    fn: (tx: Tx) => Promise<T>,
-  ): Promise<T> {
-    const current = await this.get(id);
-    const status = statusAfterEdit(current.status);
-    return this.db.transaction(async (tx) => {
-      const result = await fn(tx);
-      await this.repo.update(tx, id, {
-        status,
-        ...RESET_VERIFICATION,
-        updatedBy: requestContext.actorId(),
-      });
-      await this.indexer.refresh(tx, id);
-      await this.audit.record(tx, {
-        action: 'UPDATE',
-        resourceType: RESOURCE,
-        resourceId: id,
-        metadata,
-      });
-      return result;
+    input: ApproveReviewInput,
+    reviewerId: string,
+    at: Date,
+  ): Promise<void> {
+    const patch = (status: ReviewVerificationChoice) => ({
+      verificationStatus: status,
+      verifiedBy: status === 'PENDING' ? null : reviewerId,
+      verifiedAt: status === 'PENDING' ? null : at,
     });
+    const errors: ApiErrorDetail[] = [];
+    const apply = async <R extends { dataSourceId: string | null; sourceUrl: string | null }>(
+      field: string,
+      key: string,
+      status: ReviewVerificationChoice,
+      find: () => Promise<R | undefined>,
+      update: () => Promise<unknown>,
+    ) => {
+      const row = await find();
+      if (!row) {
+        errors.push({
+          field: `${field}.${key}`,
+          code: 'not_found',
+          message: 'Không có trong sản phẩm',
+        });
+      } else if (status === 'VERIFIED' && !row.dataSourceId && !row.sourceUrl) {
+        errors.push({
+          field: `${field}.${key}`,
+          code: 'source_required',
+          message: 'Chỉ xác minh được thông tin có nguồn',
+        });
+      } else {
+        await update();
+      }
+    };
+    for (const [factType, status] of Object.entries(input.facts ?? {})) {
+      const where = and(
+        eq(productFacts.productId, id),
+        eq(productFacts.factType, factType as FactType),
+      );
+      await apply(
+        'facts',
+        factType,
+        status,
+        async () => (await tx.select().from(productFacts).where(where))[0],
+        () => tx.update(productFacts).set(patch(status)).where(where),
+      );
+    }
+    for (const [ingredientId, status] of Object.entries(input.ingredients ?? {})) {
+      const where = and(
+        eq(productIngredients.productId, id),
+        eq(productIngredients.ingredientId, ingredientId),
+      );
+      await apply(
+        'ingredients',
+        ingredientId,
+        status,
+        async () => (await tx.select().from(productIngredients).where(where))[0],
+        () => tx.update(productIngredients).set(patch(status)).where(where),
+      );
+    }
+    for (const [diseaseId, status] of Object.entries(input.diseases ?? {})) {
+      const where = and(
+        eq(productDiseases.productId, id),
+        eq(productDiseases.diseaseId, diseaseId),
+      );
+      await apply(
+        'diseases',
+        diseaseId,
+        status,
+        async () => (await tx.select().from(productDiseases).where(where))[0],
+        () => tx.update(productDiseases).set(patch(status)).where(where),
+      );
+    }
+    if (errors.length) throw Errors.validation(errors, 'Không xác minh được một số thông tin');
+  }
+
+  private workflowAdapter(): WorkflowAdapter {
+    return {
+      entityType: ENTITY,
+      resource: RESOURCE,
+      label: 'Sản phẩm',
+      lockState: async (tx, id) => {
+        await lockRow(tx, products, id);
+        const row = await this.repo.findById(id, { includeDeleted: true }, tx);
+        return (
+          row && {
+            id: row.id,
+            status: row.status,
+            publishedAt: row.publishedAt,
+            deletedAt: row.deletedAt,
+            title: row.name,
+            hasSource: !!(row.dataSourceId || row.sourceUrl),
+          }
+        );
+      },
+      snapshot: (tx, id) => this.snapshot(tx, id),
+      validateForSubmit: (tx, id) => this.validateForSubmit(tx, id),
+      applyOp: async (tx, id, op) => {
+        await this.writeOp(tx, id, op);
+      },
+      setStatus: async (tx, id, status) => {
+        await this.repo.update(tx, id, { status, updatedBy: requestContext.actorId() });
+        await this.indexer.refresh(tx, id);
+      },
+      publish: async (tx, id, p) => {
+        await this.repo.update(tx, id, {
+          status: p.status,
+          publishedAt: p.publishedAt,
+          verificationStatus: p.verificationStatus,
+          verifiedBy: p.verifiedBy,
+          verifiedAt: p.verifiedAt,
+          currentRevisionId: p.revisionId,
+          updatedBy: requestContext.actorId(),
+        });
+      },
+      verifyChildren: (tx, id, input, reviewerId, at) =>
+        this.verifyChildren(tx, id, input, reviewerId, at),
+      afterChange: (tx, id) => this.indexer.refresh(tx, id),
+    };
   }
 
   private async writeCategories(

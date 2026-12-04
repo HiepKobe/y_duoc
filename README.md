@@ -41,7 +41,9 @@ pnpm install
 cp .env.example .env
 cp apps/web/.env.example apps/web/.env.local
 
-# Sửa .env: đặt SEED_SUPER_ADMIN_EMAIL / SEED_SUPER_ADMIN_PASSWORD (≥ 10 ký tự, ≥ 3/4 nhóm ký tự)
+# Sửa .env:
+#  - SEED_SUPER_ADMIN_EMAIL / SEED_SUPER_ADMIN_PASSWORD (≥ 10 ký tự, ≥ 3/4 nhóm ký tự)
+#  - JWT_ACCESS_SECRET: chuỗi ngẫu nhiên ≥ 32 ký tự, ví dụ: openssl rand -base64 48
 
 pnpm db:up                              # Postgres + Redis
 pnpm --filter @yduoc/shared build
@@ -52,11 +54,20 @@ pnpm dev                                # shared (watch) + api :4000 + web :3000
 
 Dữ liệu `[MẪU]` chỉ để phát triển giao diện, không phải thông tin y khoa. Đặt `SEED_SAMPLE_DATA=false` để không tạo, hoặc `HIDE_SAMPLE_DATA=true` để ẩn khỏi trang public.
 
-| URL                                 | Mô tả                                   |
-| ----------------------------------- | --------------------------------------- |
-| http://localhost:3000               | Web                                     |
-| http://localhost:4000/api/v1/health | Health check API                        |
-| http://localhost:4000/api/docs      | Swagger (chỉ khi không phải production) |
+| URL                                 | Mô tả                                       |
+| ----------------------------------- | ------------------------------------------- |
+| http://localhost:3000               | Web                                         |
+| http://localhost:4000/api/v1/health | Health check API                            |
+| http://localhost:4000/api/docs      | Swagger (chỉ khi không phải production)     |
+| http://localhost:3000/dang-nhap     | Đăng nhập (tài khoản SUPER_ADMIN từ `.env`) |
+
+### Đăng nhập & phân quyền (GĐ3)
+
+- Trình duyệt gọi API qua `http://localhost:3000/api/v1/*` (Next rewrite sang `API_INTERNAL_URL`), nên cookie phiên là first-party.
+- Access token (15 phút) chỉ nằm trong bộ nhớ; refresh token ở cookie httpOnly `yd_rt`, tự xoay vòng. Cookie có cờ `Secure` – trình duyệt chấp nhận trên `http://localhost`; nếu truy cập dev qua IP/host khác bằng http, đặt `AUTH_COOKIE_SECURE=false` (production bắt buộc `true`).
+- Quên mật khẩu ở dev: link đặt lại được **in ra log của API** (`MAIL_TRANSPORT=console`).
+- Phân quyền: `docs/RBAC_DESIGN.md`; bảng endpoint ↔ quyền sinh tự động: `docs/ENDPOINT_PERMISSIONS.md`.
+- Nếu `next dev` báo `ENOSPC` (hết file watcher): `sudo sysctl fs.inotify.max_user_watches=524288`.
 
 ## Lệnh
 

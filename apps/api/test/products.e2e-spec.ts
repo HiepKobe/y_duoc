@@ -139,13 +139,19 @@ describe('Sản phẩm (e2e)', () => {
     expect(detail.body.data.ingredients[0].strength).toMatchObject({ value: 500, unit: 'mg' });
     expect(detail.body.data.seo.noindex).toBe(false);
 
-    // sửa bản đã xuất bản (kể cả dữ liệu con) → 409
-    const blocked = await t.http
+    // sửa bản đã xuất bản (kể cả dữ liệu con) → 202, gộp vào MỘT revision chờ duyệt
+    const pending = await t.http
       .patch(`/api/v1/admin/products/${id}`)
       .send({ packaging: 'Hộp' })
-      .expect(409);
-    expect(blocked.body.error.code).toBe('PUBLISHED_EDIT_REQUIRES_REVIEW');
-    await t.http.put(`/api/v1/admin/products/${id}/references`).send([]).expect(409);
+      .expect(202);
+    const pendingRef = await t.http
+      .put(`/api/v1/admin/products/${id}/references`)
+      .send([])
+      .expect(202);
+    expect(pendingRef.body.data.revisionId).toBe(pending.body.data.revisionId);
+    const stillPublic = await t.http.get(`/api/v1/products/${slug}`).expect(200);
+    expect(stillPublic.body.data.packaging).not.toBe('Hộp');
+    await t.http.post(`/api/v1/admin/products/${id}/withdraw`).expect(200);
 
     // ẩn → public 404; sửa slug → redirect 301
     await t.http.post(`/api/v1/admin/products/${id}/unpublish`).expect(200);

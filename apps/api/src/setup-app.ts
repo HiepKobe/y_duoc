@@ -16,7 +16,8 @@ export function setupApp(app: NestExpressApplication): void {
   const isProd = config.get('NODE_ENV', { infer: true }) === 'production';
 
   app.useLogger(app.get(Logger));
-  app.set('trust proxy', 'loopback');
+  const trustProxy = config.get('TRUST_PROXY', { infer: true });
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
   app.disable('x-powered-by');
   app.useBodyParser('json', { limit: '1mb' });
 
@@ -35,7 +36,7 @@ export function setupApp(app: NestExpressApplication): void {
   app.enableCors({
     origin: config.get('CORS_ORIGINS', { infer: true }),
     credentials: true,
-    exposedHeaders: ['X-Request-Id', 'X-Redirect'],
+    exposedHeaders: ['X-Request-Id', 'X-Redirect', 'Retry-After'],
   });
   app.enableShutdownHooks();
 

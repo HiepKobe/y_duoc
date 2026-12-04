@@ -9,8 +9,10 @@ import {
   Post,
   Put,
   Query,
+  Res,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
 import {
   adminProductListQuerySchema,
   createProductSchema,
@@ -36,6 +38,7 @@ import {
   type UpdateProductInput,
 } from '@yduoc/shared';
 import { Public, RequirePermissions } from '../../common/decorators/auth.decorators.js';
+import { editResponse } from '../reviews/edit-response.js';
 import { ProductsService } from './products.service.js';
 
 @ApiTags('public / products')
@@ -86,12 +89,13 @@ export class ProductsAdminController {
 
   @Patch(':id')
   @RequirePermissions('product:update')
-  @ApiOperation({ summary: 'Sửa (PUBLISHED → 409 PUBLISHED_EDIT_REQUIRES_REVIEW cho tới GĐ3)' })
+  @ApiOperation({ summary: 'Sửa; nội dung đã xuất bản → bản sửa chờ duyệt (202)' })
   async update(
     @id() productId: string,
     @Body({ schema: updateProductSchema }) body: UpdateProductInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.update(productId, body) };
+    return editResponse(res, await this.service.update(productId, body));
   }
 
   @Put(':id/facts/:factType')
@@ -101,18 +105,25 @@ export class ProductsAdminController {
     @id() productId: string,
     @Param('factType', { schema: factTypeSchema }) factType: FactType,
     @Body({ schema: productFactSchema }) body: ProductFactInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.setFact(productId, factType, body) };
+    return editResponse(res, await this.service.setFact(productId, factType, body));
   }
 
   @Delete(':id/facts/:factType')
-  @HttpCode(204)
   @RequirePermissions('product:update')
+  @ApiOperation({ summary: 'Xóa một nhóm thông tin (204; nội dung đã xuất bản → 202 chờ duyệt)' })
   async deleteFact(
     @id() productId: string,
     @Param('factType', { schema: factTypeSchema }) factType: FactType,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    await this.service.deleteFact(productId, factType);
+    const result = await this.service.deleteFact(productId, factType);
+    if (result.kind === 'applied') {
+      res.status(204);
+      return;
+    }
+    return editResponse(res, result);
   }
 
   @Put(':id/ingredients')
@@ -120,8 +131,9 @@ export class ProductsAdminController {
   async setIngredients(
     @id() productId: string,
     @Body({ schema: productIngredientsSchema }) body: ProductIngredientsInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.setIngredients(productId, body) };
+    return editResponse(res, await this.service.setIngredients(productId, body));
   }
 
   @Put(':id/diseases')
@@ -129,8 +141,9 @@ export class ProductsAdminController {
   async setDiseases(
     @id() productId: string,
     @Body({ schema: productDiseasesSchema }) body: ProductDiseasesInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.setDiseases(productId, body) };
+    return editResponse(res, await this.service.setDiseases(productId, body));
   }
 
   @Put(':id/categories')
@@ -138,8 +151,9 @@ export class ProductsAdminController {
   async setCategories(
     @id() productId: string,
     @Body({ schema: productCategoriesSchema }) body: ProductCategoriesInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.setCategories(productId, body) };
+    return editResponse(res, await this.service.setCategories(productId, body));
   }
 
   @Put(':id/images')
@@ -147,8 +161,9 @@ export class ProductsAdminController {
   async setImages(
     @id() productId: string,
     @Body({ schema: productImagesSchema }) body: ProductImagesInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.setImages(productId, body) };
+    return editResponse(res, await this.service.setImages(productId, body));
   }
 
   @Put(':id/references')
@@ -156,8 +171,9 @@ export class ProductsAdminController {
   async setReferences(
     @id() productId: string,
     @Body({ schema: productReferencesSchema }) body: ProductReferencesInput,
+    @Res({ passthrough: true }) res: Response,
   ) {
-    return { data: await this.service.setReferences(productId, body) };
+    return editResponse(res, await this.service.setReferences(productId, body));
   }
 
   @Delete(':id')
@@ -165,6 +181,22 @@ export class ProductsAdminController {
   @RequirePermissions('product:delete')
   async remove(@id() productId: string): Promise<void> {
     await this.service.remove(productId);
+  }
+
+  @Post(':id/submit')
+  @HttpCode(200)
+  @RequirePermissions('product:submit')
+  @ApiOperation({ summary: 'Gửi duyệt (DRAFT/REJECTED → PENDING_REVIEW)' })
+  async submit(@id() productId: string) {
+    return { data: await this.service.submit(productId) };
+  }
+
+  @Post(':id/withdraw')
+  @HttpCode(200)
+  @RequirePermissions('product:submit')
+  @ApiOperation({ summary: 'Người gửi rút lại yêu cầu duyệt' })
+  async withdraw(@id() productId: string) {
+    return { data: await this.service.withdraw(productId) };
   }
 
   @Post(':id/restore')

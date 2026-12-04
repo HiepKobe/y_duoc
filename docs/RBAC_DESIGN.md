@@ -117,7 +117,7 @@ Gọi `L(u)` = level lớn nhất trong các role của user `u`; `actor` là ng
 4. **`role:manage`** (chỉ SUPER_ADMIN): không được sửa `level` hoặc xóa role `is_system`; không gán permission `role:manage` cho role có level < 100.
 5. **Không để hệ thống mất chủ**: không khóa, xóa, gỡ role SUPER_ADMIN của **SUPER_ADMIN đang hoạt động cuối cùng** (kiểm tra trong transaction có `SELECT … FOR UPDATE`).
 6. **Không tạo user có quyền cao hơn mình** qua `POST /admin/users` (cùng luật 3).
-7. Khi role/permission của user thay đổi: xóa cache `user:perms:<id>`, tăng `token_version` nếu bị gỡ role → buộc lấy token mới.
+7. Khi role/permission của user thay đổi: xóa cache `user:auth:<id>`, tăng `token_version` nếu bị gỡ role → buộc lấy token mới.
 8. Đăng ký công khai luôn chỉ nhận role `USER`; mọi field `roles` trong body đăng ký bị bỏ qua.
 
 ## 5. Quy trình duyệt nội dung
@@ -175,16 +175,22 @@ Nội dung có thể **PUBLISHED nhưng không VERIFIED** (ví dụ `REFERENCE`)
 
 Mọi bản ghi gồm: `actor_id`, `actor_email`, `ip`, `user_agent`, `request_id`, `created_at`. Audit được ghi **trong cùng transaction** với thay đổi dữ liệu (thất bại thì rollback cả hai), trừ `LOGIN_FAILED` (ghi độc lập).
 
-## 7. Cài đặt (GĐ3)
+## 7. Cài đặt (GĐ3 – đã triển khai)
 
 ```ts
 // controller
 @Post()
-@RequirePermissions('product:create')
+@RequirePermissions('product:create')            // cần TẤT CẢ quyền liệt kê
 create(@Body({ schema: createProductSchema }) dto: CreateProductInput, @CurrentUser() user: AuthUser) {}
 
-// guard: lấy permissions từ cache Redis user:perms:<id> (TTL 60s), fallback DB
+@Post(':id/approve')
+@RequireAnyPermission('product:verify', 'article:verify', 'ingredient:verify', 'disease:verify')
+approve() {}                                       // service kiểm tra lại <entity>:verify + publish theo revision
 ```
 
-- `GET /api/v1/auth/me` trả `{ user, roles: [code], permissions: [code] }` để FE dựng menu.
-- Test "không endpoint nào thiếu guard": duyệt `DiscoveryService` lấy mọi route không có `@Public()`, khẳng định có metadata permission (hoặc chỉ cần đăng nhập với `/me/*`).
+- Guard global theo thứ tự: `JwtAuthGuard` (xác thực Bearer HS256, kiểm tra `tv` = `token_version`, user ACTIVE) → `PermissionsGuard` (deny by default: route không `@Public()` / `@RequireAuth()` / `@RequirePermissions()` / `@RequireAnyPermission()` → 403; chưa đăng nhập → 401).
+- Quyền đọc từ cache Redis `user:auth:<id>` (TTL 60s, fallback DB), bị xóa khi khóa user, đổi role, đổi quyền của role, đổi mật khẩu → hiệu lực ngay (ASSUMPTIONS P-35). Thêm role/permission mới qua DB hoặc `/admin/roles` không cần sửa code (test RB-06).
+- Luật §4.1 nằm trong `apps/api/src/modules/users/user-policy.ts` (unit test) và `RolesService` (`role:manage` chỉ cho role cấp 100, không gỡ khỏi SUPER_ADMIN, role hệ thống không xóa được).
+- Quy trình §5: `ContentWorkflowService` (module `reviews`); mỗi domain service đăng ký `WorkflowAdapter`. Four-eyes áp cho cả người gửi và người đóng góp (P-32).
+- `GET /api/v1/auth/me` trả `{ user, roles: [code], permissions: [code] }` để FE dựng menu; FE dùng `usePermission` / `<Can>` chỉ để ẩn/hiện.
+- Test "không endpoint nào thiếu guard" (RB-02): duyệt mọi route qua `ModulesContainer`, khẳng định mỗi route có `@Public()` hoặc metadata quyền; sinh `docs/ENDPOINT_PERMISSIONS.md` và so khớp. RB-01: với mỗi role × mỗi endpoint admin, kỳ vọng 403 khi thiếu quyền, khác 401/403 khi đủ quyền.

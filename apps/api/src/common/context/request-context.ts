@@ -3,7 +3,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export interface AuthUser {
   id: string;
   email: string;
+  fullName: string;
+  roles: readonly string[];
+  /** Level lớn nhất trong các role (RBAC_DESIGN §4.1). */
+  level: number;
   permissions: ReadonlySet<string>;
+  /** Refresh token family của phiên hiện tại (claim `sid`). */
+  sessionId: string;
 }
 
 export interface RequestContext {
@@ -25,5 +31,10 @@ export const requestContext = {
   },
   actorId(): string | null {
     return storage.getStore()?.user?.id ?? null;
+  },
+  /** Gắn user sau khi xác thực (store là object, mutate để guard → handler dùng chung). */
+  setUser(user: AuthUser): void {
+    const store = storage.getStore();
+    if (store) store.user = user;
   },
 };

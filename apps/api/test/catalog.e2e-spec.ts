@@ -142,7 +142,7 @@ describe('Danh mục, nguồn, nhà sản xuất, hoạt chất, bệnh lý (e2e
     ]);
   });
 
-  it('API-01/03: hoạt chất – DRAFT không public; sửa PUBLISHED → 409; ẩn/hiện lại; xóa/khôi phục', async () => {
+  it('API-01/03: hoạt chất – DRAFT không public; sửa PUBLISHED → 202 (revision); ẩn/hiện lại; xóa/khôi phục', async () => {
     const created = await t.http
       .post('/api/v1/admin/ingredients')
       .send({
@@ -155,7 +155,7 @@ describe('Danh mục, nguồn, nhà sản xuất, hoạt chất, bệnh lý (e2e
     expect(created.body.data.descriptionHtml).not.toContain('<script');
     await t.http.get(`/api/v1/ingredients/${slug}`).expect(404);
 
-    // GĐ2 chưa có luồng duyệt → đặt trực tiếp trong DB để kiểm tra luồng public.
+    // Luồng duyệt được kiểm thử riêng (workflow.e2e) → đặt trực tiếp trong DB để kiểm tra luồng public.
     await t.db.execute(
       sql`update ingredients set status = 'PUBLISHED', published_at = now() where id = ${id}`,
     );
@@ -165,11 +165,15 @@ describe('Danh mục, nguồn, nhà sản xuất, hoạt chất, bệnh lý (e2e
       .expect(200);
     expect(list.body.data.some((i: { id: string }) => i.id === id)).toBe(true);
 
-    const blocked = await t.http
+    const pending = await t.http
       .patch(`/api/v1/admin/ingredients/${id}`)
       .send({ nameEn: 'x' })
-      .expect(409);
-    expect(blocked.body.error.code).toBe('PUBLISHED_EDIT_REQUIRES_REVIEW');
+      .expect(202);
+    expect(pending.body.data.status).toBe('PENDING_REVIEW');
+    const admin = await t.http.get(`/api/v1/admin/ingredients/${id}`).expect(200);
+    expect(admin.body.data.nameEn).not.toBe('x');
+    expect(admin.body.data.pendingRevision.id).toBe(pending.body.data.revisionId);
+    await t.http.post(`/api/v1/admin/ingredients/${id}/withdraw`).expect(200);
 
     await t.http.post(`/api/v1/admin/ingredients/${id}/unpublish`).expect(200);
     await t.http.get(`/api/v1/ingredients/${slug}`).expect(404);

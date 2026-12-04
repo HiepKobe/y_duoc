@@ -32,7 +32,20 @@ prompt/           Bộ prompt theo giai đoạn
 - pnpm 10 (`corepack enable`)
 - Docker + Docker Compose (user có quyền chạy `docker`)
 
-## Chạy dev
+## Chạy nhanh (script)
+
+Cần sẵn: **Node ≥ 20.19**, **Docker** (Docker Desktop trên Windows/macOS). Script tự: tạo `.env` / `apps/web/.env.local` nếu chưa có, sinh `JWT_ACCESS_SECRET` và mật khẩu SUPER_ADMIN ngẫu nhiên khi đang trống (in ra **một lần**, lưu trong `.env`), cài dependencies, bật Postgres + Redis, migrate, seed rồi chạy.
+
+| Linux / macOS    | Windows         | Tác dụng                                                  |
+| ---------------- | --------------- | --------------------------------------------------------- |
+| `./run.sh`       | `run.bat`       | Chế độ dev (hot reload) – web :3000, API :4000            |
+| `./run.sh start` | `run.bat start` | Build rồi chạy bản production build (không theo dõi file) |
+| `./run.sh setup` | `run.bat setup` | Chỉ cài đặt + chuẩn bị database                           |
+| `./run.sh stop`  | `run.bat stop`  | Tắt Postgres + Redis (giữ dữ liệu)                        |
+
+Biến tùy chọn: `SKIP_INSTALL=1` (bỏ qua `pnpm install`), `SKIP_SEED=1` (bỏ qua seed).
+
+## Chạy dev (thủ công)
 
 ```bash
 corepack enable

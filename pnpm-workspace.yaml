@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+  - packages/*
+
+onlyBuiltDependencies:
+  - '@nestjs/core'
+  - sharp
+  - unrs-resolver
+
+# @scarf/scarf: script telemetry của swagger-ui-dist, chủ động không cho chạy
+ignoredBuiltDependencies:
+  - '@scarf/scarf'

@@ -8,8 +8,8 @@
 | GĐ  | Tên                                   | Trạng thái           | Commit                                           |
 | --- | ------------------------------------- | -------------------- | ------------------------------------------------ |
 | 0   | INIT – khung project                  | ✅ Xong              | `chore: init project skeleton`                   |
-| 1   | Phân tích và thiết kế                 | ✅ Xong (chờ review) | `docs(phase-1): system design`                   |
-| 2   | Database và Backend API lõi           | ⏳ Chưa bắt đầu      | `feat(phase-2): database & core api`             |
+| 1   | Phân tích và thiết kế                 | ✅ Xong              | `docs(phase-1): system design`                   |
+| 2   | Database và Backend API lõi           | ✅ Xong (chờ review) | `feat(phase-2): database & core api`             |
 | 3   | Authentication và RBAC                | ⏳                   | `feat(phase-3): auth & rbac`                     |
 | 4   | Public Website                        | ⏳                   | `feat(phase-4): public website`                  |
 | 5   | Tra cứu và tích hợp dữ liệu           | ⏳                   | `feat(phase-5): search & data integration`       |
@@ -36,46 +36,48 @@
 
 ---
 
-## GĐ2 – Database và Backend API lõi
+## GĐ2 – Database và Backend API lõi ✅
 
 **Đọc trước**: DATABASE_DESIGN, API_DOCUMENTATION, SYSTEM_ARCHITECTURE.
 
 ### 2.1 Hạ tầng
 
-- [ ] Đọc tài liệu Nest 12 (`@nestjs/drizzle`, `@nestjs/storage`, validation Standard Schema); chốt thư viện, ghi ASSUMPTIONS
-- [ ] Module `config` mở rộng (DATABASE_URL, REDIS_URL, UPLOAD_DIR, SEED_*, …) validate bằng Zod — _Tiêu chí_: thiếu biến bắt buộc → app không khởi động, thông báo rõ
-- [ ] Module `database` (Drizzle, transaction helper), `redis`
-- [ ] `common`: `AppException`, error codes, `AllExceptionsFilter`, request id, logger pino (redact), phân trang, `ZodValidationPipe`, `slugifyVi`, `normalizeVi`, sanitize HTML
-- [ ] Decorator `@Public()`, `@RequirePermissions()` (hook sẵn; guard thật ở GĐ3 – tạm thời guard **cho phép** nhưng log cảnh báo ở dev, **chặn mọi endpoint ghi ở production** cho tới GĐ3)
-- [ ] `/health/ready` kiểm tra DB + Redis — _Tiêu chí_: 503 khi một trong hai lỗi
+- [x] Đọc tài liệu Nest 12 (`@nestjs/drizzle`, `@nestjs/storage`, validation Standard Schema); chốt thư viện, ghi ASSUMPTIONS
+- [x] Module `config` mở rộng (DATABASE_URL, REDIS_URL, UPLOAD_DIR, SEED_*, …) validate bằng Zod — _Tiêu chí_: thiếu biến bắt buộc → app không khởi động, thông báo rõ
+- [x] Module `database` (Drizzle, transaction helper), `redis`
+- [x] `common`: `AppException`, error codes, `AllExceptionsFilter`, request id, logger pino (redact), phân trang, `ZodValidationPipe`, `slugifyVi`, `normalizeVi`, sanitize HTML
+- [x] Decorator `@Public()`, `@RequirePermissions()` (hook sẵn; guard thật ở GĐ3 – tạm thời guard **cho phép** nhưng log cảnh báo ở dev, **chặn mọi endpoint ghi ở production** cho tới GĐ3)
+- [x] `/health/ready` kiểm tra DB + Redis — _Tiêu chí_: 503 khi một trong hai lỗi
 
 ### 2.2 Schema và migration
 
-- [ ] Enum dùng chung trong `@yduoc/shared/enums.ts`
-- [ ] Drizzle schema cho toàn bộ bảng trong DATABASE_DESIGN §4
-- [ ] Migration SQL viết tay: extension, `immutable_unaccent`, `vi_normalize`, `set_updated_at` + trigger, `refresh_product_search`, CHECK provenance, partial unique index, GIN trigram
-- [ ] Script `db:generate`, `db:migrate`, `db:seed`, `db:reset` — _Tiêu chí_: `db:reset` chạy sạch trên DB trống, chạy lại lần 2 không lỗi
+- [x] Enum dùng chung trong `@yduoc/shared/enums.ts`
+- [x] Drizzle schema cho toàn bộ bảng trong DATABASE_DESIGN §4
+- [x] Migration SQL viết tay: extension, `immutable_unaccent`, `vi_normalize`, `set_updated_at` + trigger, `refresh_product_search`, CHECK provenance, partial unique index, GIN trigram
+- [x] Script `db:generate`, `db:migrate`, `db:seed`, `db:reset` — _Tiêu chí_: `db:reset` chạy sạch trên DB trống, chạy lại lần 2 không lỗi
 
 ### 2.3 Seed
 
-- [ ] Roles, permissions, role_permissions theo `ROLE_DEFAULTS` (RBAC_DESIGN §4)
-- [ ] SUPER_ADMIN từ env; demo users khi `SEED_DEMO_USERS=true`
-- [ ] Lookup: quốc gia ISO, dạng bào chế, đường dùng
-- [ ] Dữ liệu `[MẪU]`: danh mục, nhà sản xuất, hoạt chất (tên INN), bệnh lý, ~20 sản phẩm, ~6 bài viết, data source mẫu — _Tiêu chí_: test DB-04 pass (không thông tin y khoa bịa)
+- [x] Roles, permissions, role_permissions theo `ROLE_DEFAULTS` (RBAC_DESIGN §4)
+- [x] SUPER_ADMIN từ env; demo users khi `SEED_DEMO_USERS=true`
+- [x] Lookup: quốc gia ISO, dạng bào chế, đường dùng
+- [x] Dữ liệu `[MẪU]`: danh mục, nhà sản xuất, hoạt chất (tên giả định, xem P-20), bệnh lý, ~20 sản phẩm, ~6 bài viết, data source mẫu — _Tiêu chí_: test DB-04 pass (không thông tin y khoa bịa)
 
 ### 2.4 API
 
-- [ ] Module: categories, manufacturers, ingredients, diseases, products (+facts, ingredients, diseases, images, references), lookups, articles, article-categories, data-sources, media, favorites (API), users (cơ bản)
-- [ ] Public endpoints (API_DOCUMENTATION §6, trừ search/analytics) — _Tiêu chí_: chỉ PUBLISHED + chưa xóa mềm
-- [ ] Admin CRUD + soft delete/restore + đổi trạng thái hiển thị (API_DOCUMENTATION §9.1, 9.3, 9.4, 9.5) — workflow submit/approve đầy đủ để GĐ3
-- [ ] Upload ảnh: magic bytes, whitelist, ≤ 5 MB, `sharp` re-encode + biến thể WebP, `StorageService` local
-- [ ] Swagger hiển thị đủ endpoint (schema từ Zod)
+- [x] Module: categories, manufacturers, ingredients, diseases, products (+facts, ingredients, diseases, images, references), lookups, articles, article-categories, data-sources, media, favorites (API), users (cơ bản)
+- [x] Public endpoints (API_DOCUMENTATION §6, trừ search/analytics) — _Tiêu chí_: chỉ PUBLISHED + chưa xóa mềm
+- [x] Admin CRUD + soft delete/restore + đổi trạng thái hiển thị (API_DOCUMENTATION §9.1, 9.3, 9.4, 9.5) — workflow submit/approve đầy đủ để GĐ3
+- [x] Upload ảnh: magic bytes, whitelist, ≤ 5 MB, `sharp` re-encode + biến thể WebP, `StorageService` local
+- [x] Swagger hiển thị đủ endpoint (schema từ Zod)
 
 ### 2.5 Test & kết thúc
 
-- [ ] Unit: service quan trọng, helper
-- [ ] Integration (Testcontainers): CRUD từng resource, DB-01…DB-04, API-01…API-06, MED-01/02, HLT-01
-- [ ] Cập nhật API_DOCUMENTATION nếu sai khác; ROADMAP; commit; báo cáo
+- [x] Unit: service quan trọng, helper
+- [x] Integration (Testcontainers): CRUD từng resource, DB-01…DB-04, API-01…API-06, MED-01/02, HLT-01
+- [x] Cập nhật API_DOCUMENTATION nếu sai khác; ROADMAP; commit; báo cáo
+
+**Kết quả**: 66 path / 96 operation trên Swagger; 44 unit test + 36 integration test (Testcontainers) xanh. Sai khác so với thiết kế: API_DOCUMENTATION §0. Giả định mới: ASSUMPTIONS P-20…P-30.
 
 **DoD**: migrate + seed sạch · mọi endpoint (trừ auth/search) chạy và có trên Swagger · integration CRUD pass · không dữ liệu y dược bịa.
 
@@ -215,7 +217,14 @@
 
 ## Nợ kỹ thuật
 
-| #    | Mô tả                                                                                                                                                             | Phát sinh | Xử lý dự kiến                                      |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------- |
-| TD-1 | User `bmc` chưa thuộc nhóm `docker` nên chưa chạy thử `docker compose up -d`. Cần `sudo usermod -aG docker $USER` rồi đăng nhập lại                               | INIT      | Trước GĐ2 (bắt buộc: GĐ2 cần DB và Testcontainers) |
-| TD-2 | Cảnh báo peer dependency: một số plugin của `eslint-config-next` khai báo `eslint ≤ 9`, repo dùng ESLint 10 (theo template Next 16.5). Lint hiện chạy bình thường | INIT      | Theo dõi khi nâng cấp                              |
+| #    | Mô tả                                                                                                                                                             | Phát sinh | Xử lý dự kiến                                                                  |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------ |
+| TD-1 | ~~User `bmc` chưa thuộc nhóm `docker`~~ – **đã xử lý ở GĐ2** (đã thêm vào nhóm `docker`; shell cũ cần `sg docker -c "…"` hoặc đăng nhập lại)                      | INIT      | ✅ GĐ2                                                                         |
+| TD-2 | Cảnh báo peer dependency: một số plugin của `eslint-config-next` khai báo `eslint ≤ 9`, repo dùng ESLint 10 (theo template Next 16.5). Lint hiện chạy bình thường | INIT      | Theo dõi khi nâng cấp                                                          |
+| TD-3 | Máy dev đang dùng Node 20.20; `testcontainers@12` cần Node ≥ 22.19 (undici 8) nên tạm ghim `testcontainers@11`                                                    | GĐ2       | Nâng Node lên 22/24 LTS (cập nhật `.nvmrc`, `engines`) rồi nâng testcontainers |
+| TD-4 | Chưa có luồng gửi duyệt / duyệt / xuất bản: `published_at` chỉ do seed đặt; integration test đặt `PUBLISHED` bằng SQL. Sửa bản `PUBLISHED` trả 409                | GĐ2       | GĐ3 (content_revisions + submit/approve)                                       |
+| TD-5 | Xóa mềm media giữ file vật lý; chưa có job dọn file mồ côi                                                                                                        | GĐ2       | GĐ8                                                                            |
+| TD-6 | `/me/favorites` luôn 401 vì chưa có đăng nhập                                                                                                                     | GĐ2       | GĐ3                                                                            |
+| TD-7 | Chưa có rate limit (API_DOCUMENTATION §1)                                                                                                                         | GĐ2       | GĐ3 (auth) và GĐ8                                                              |
+| TD-8 | `ArticleCategoriesService` và `MediaService` truy vấn DB trực tiếp (chưa tách repository riêng như các module khác)                                               | GĐ2       | Tách khi GĐ6 mở rộng màn quản trị                                              |
+| TD-9 | Mã sản phẩm tự sinh `SP-000001` dựa trên `count + 1`; tạo đồng thời có thể trùng → unique index chặn và trả 409, người dùng thử lại                               | GĐ2       | Chuyển sang sequence Postgres nếu cần                                          |

@@ -41,9 +41,16 @@ pnpm install
 cp .env.example .env
 cp apps/web/.env.example apps/web/.env.local
 
-pnpm db:up            # Postgres + Redis
-pnpm dev              # shared (watch) + api :4000 + web :3000
+# Sửa .env: đặt SEED_SUPER_ADMIN_EMAIL / SEED_SUPER_ADMIN_PASSWORD (≥ 10 ký tự, ≥ 3/4 nhóm ký tự)
+
+pnpm db:up                              # Postgres + Redis
+pnpm --filter @yduoc/shared build
+pnpm --filter @yduoc/api db:migrate     # tạo bảng
+pnpm --filter @yduoc/api db:seed        # quyền, vai trò, SUPER_ADMIN, danh mục, dữ liệu [MẪU]
+pnpm dev                                # shared (watch) + api :4000 + web :3000
 ```
+
+Dữ liệu `[MẪU]` chỉ để phát triển giao diện, không phải thông tin y khoa. Đặt `SEED_SAMPLE_DATA=false` để không tạo, hoặc `HIDE_SAMPLE_DATA=true` để ẩn khỏi trang public.
 
 | URL                                 | Mô tả                                   |
 | ----------------------------------- | --------------------------------------- |
@@ -53,16 +60,20 @@ pnpm dev              # shared (watch) + api :4000 + web :3000
 
 ## Lệnh
 
-| Lệnh                                 | Tác dụng                 |
-| ------------------------------------ | ------------------------ |
-| `pnpm dev`                           | Chạy tất cả ở chế độ dev |
-| `pnpm build`                         | Build shared → api → web |
-| `pnpm lint`                          | ESLint toàn repo         |
-| `pnpm typecheck`                     | Kiểm tra kiểu TypeScript |
-| `pnpm test`                          | Unit test (Vitest)       |
-| `pnpm --filter @yduoc/api test:e2e`  | E2E test API             |
-| `pnpm format`                        | Prettier                 |
-| `pnpm db:up` / `db:down` / `db:logs` | Quản lý Postgres + Redis |
+| Lệnh                                   | Tác dụng                                                                   |
+| -------------------------------------- | -------------------------------------------------------------------------- |
+| `pnpm dev`                             | Chạy tất cả ở chế độ dev                                                   |
+| `pnpm build`                           | Build shared → api → web                                                   |
+| `pnpm lint`                            | ESLint toàn repo                                                           |
+| `pnpm typecheck`                       | Kiểm tra kiểu TypeScript                                                   |
+| `pnpm test`                            | Unit test (Vitest)                                                         |
+| `pnpm --filter @yduoc/api test:e2e`    | Integration test API trên Postgres/Redis thật (Testcontainers, cần Docker) |
+| `pnpm --filter @yduoc/api db:migrate`  | Áp dụng migration                                                          |
+| `pnpm --filter @yduoc/api db:seed`     | Seed idempotent (chạy lại không nhân bản)                                  |
+| `pnpm --filter @yduoc/api db:reset`    | Xóa sạch DB, migrate, seed (không chạy được khi `NODE_ENV=production`)     |
+| `pnpm --filter @yduoc/api db:generate` | Sinh migration từ Drizzle schema                                           |
+| `pnpm format`                          | Prettier                                                                   |
+| `pnpm db:up` / `db:down` / `db:logs`   | Quản lý Postgres + Redis                                                   |
 
 ## Quy trình phát triển
 

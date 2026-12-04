@@ -1,7 +1,27 @@
 # API DOCUMENTATION – `/api/v1`
 
-> Tài liệu Giai đoạn 1 (hợp đồng API). Swagger sinh tự động tại `/api/docs` là bản chi tiết; tài liệu này là thiết kế gốc và được cập nhật khi có sai khác (DoD GĐ2).
+> Tài liệu Giai đoạn 1 (hợp đồng API), cập nhật GĐ2 ở §0. Swagger sinh tự động tại `/api/docs` là bản chi tiết; tài liệu này là thiết kế gốc và được cập nhật khi có sai khác (DoD GĐ2).
 > Quyền: xem [RBAC_DESIGN](./RBAC_DESIGN.md). Ký hiệu cột **Quyền**: `Public` = không cần đăng nhập; `Auth` = cần đăng nhập, không cần permission riêng; còn lại là permission.
+
+## 0. Trạng thái triển khai (cập nhật GĐ2)
+
+Đã có (Swagger `/api/docs`, 66 path): health, lookups, categories, manufacturers, ingredients, diseases, products, articles, article-categories, home (public); CRUD admin cho lookups, data-sources, manufacturers, categories (+ reorder), ingredients, diseases, products (+ facts, ingredients, diseases, categories, images, references), articles, article-categories, media, users (cơ bản), audit-logs; `/me/favorites`.
+
+Chưa làm (theo ROADMAP): auth và `submit`/`withdraw`/duyệt (GĐ3), `/search/*` và `/analytics/views` (GĐ5), `/contact`, import/export, dashboard (GĐ6), khóa/mở khóa user, gán role, `/admin/users/{id}/activity` (GĐ3), rate limit (TD-7).
+
+Sai khác so với thiết kế bên dưới:
+
+| Mục                                    | Thiết kế                                    | GĐ2 thực tế                                                                                                                 |
+| -------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Sửa nội dung `PUBLISHED`               | `202 { revisionId }`                        | `409 PUBLISHED_EDIT_REQUIRES_REVIEW` cho tới khi có revision (GĐ3). Sửa bản `ARCHIVED` → quay về `DRAFT` (ASSUMPTIONS P-22) |
+| `POST …/restore\|unpublish\|republish` | –                                           | Trả `200 { data }` (P-26)                                                                                                   |
+| Quyền                                  | JWT + permission                            | Chưa có đăng nhập; `RBAC_ENFORCEMENT=off` (chỉ dev/test) cho gọi admin API không token; `/me/favorites` luôn `401` (P-23)   |
+| Upload media                           | field `files[]`                             | field multipart tên `files` (lặp lại cho nhiều file); ảnh trùng nội dung trả lại bản ghi cũ (P-24)                          |
+| `GET /products/{slug}`                 | –                                           | Thêm `shortDescription`; `ingredients[].ingredient.linkable`, `diseases[].disease.linkable` (P-28)                          |
+| `GET /diseases/{slug}/products`        | –                                           | Mỗi phần tử thêm `relationType` và `relationProvenance`                                                                     |
+| `GET /home`                            | –                                           | `{ featuredCategories, mostViewedProducts, recentlyUpdatedProducts, latestArticles }`                                       |
+| `GET /admin/products/{id}`             | kèm revision chờ duyệt                      | Kèm `facts`, `ingredients`, `diseases`, `categories`, `images`, `references`; chưa có revision                              |
+| `POST /admin/users`                    | `{ email, fullName, password?, roleCodes }` | `{ email, fullName, phone?, password }`, role mặc định `USER` (P-29)                                                        |
 
 ## 1. Quy ước chung
 
